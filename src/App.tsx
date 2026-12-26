@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { HudOverlay } from './components/HudOverlay';
 import { LobbyScreen, type LobbyTab } from './components/LobbyScreen';
@@ -1091,6 +1092,7 @@ export default function App() {
         />
       )}
       <MobileOrientationGate />
+      <Analytics />
     </main>
   );
 }
