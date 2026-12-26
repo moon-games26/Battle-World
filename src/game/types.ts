@@ -201,6 +201,8 @@ export interface Fighter {
   cloneLife?: number;
   isBoss?: boolean;
   isMinion?: boolean;
+  isRemote?: boolean;
+  remoteUid?: string;
   rankRp?: number;
   rankLabel?: string;
 
@@ -548,6 +550,7 @@ export interface GameState {
   hitstopTimer: number;
   demoMode: boolean;
   splitScreen: boolean;
+  onlineMatch?: boolean;
 
   playerId: string;
   player2Id?: string;

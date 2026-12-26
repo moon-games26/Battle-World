@@ -24,6 +24,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 6 && code.matches('^[A-Z0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -50,6 +54,10 @@ service cloud.firestore {
 
     function isMapTheme(v) {
       return v in ['stark_tower', 'hyperbolic_wasteland', 'hidden_leaf'];
+    }
+
+    function isAnimPose(v) {
+      return v in ['idle', 'run', 'jump', 'fly', 'dash', 'shoot', 'ult', 'hurt'];
     }
 
     // --- Validation Blueprints (verbatim bounds from firebase-blueprint.json) ---
@@ -154,9 +162,82 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidOnlineRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode', 'hostUid', 'mode', 'teamSize', 'mapTheme', 'status',
+          'seed', 'maxPlayers', 'playerCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'hostUid', 'mode', 'teamSize', 'mapTheme', 'status',
+          'seed', 'maxPlayers', 'playerCount', 'createdAt', 'updatedAt'
+        ])
+        && data.roomCode is string && data.roomCode == roomCode
+        && data.hostUid is string && isValidId(data.hostUid)
+        && isModeId(data.mode)
+        && isTeamSize(data.teamSize)
+        && isMapTheme(data.mapTheme)
+        && data.status in ['waiting', 'playing', 'finished']
+        && data.seed is int && data.seed >= 0 && data.seed <= 999999
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 6
+        && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 6
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, playerUid) {
+      return data.keys().hasAll([
+          'uid', 'username', 'tag', 'heroId', 'team', 'rp', 'ready', 'isHost',
+          'x', 'y', 'vx', 'vy', 'aimAngle', 'facing', 'hp', 'maxHp', 'shieldHp',
+          'alive', 'pose', 'kills', 'deaths', 'primaryHeld',
+          'sigSeq', 'ultSeq', 'dashSeq', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'tag', 'heroId', 'team', 'rp', 'ready', 'isHost',
+          'x', 'y', 'vx', 'vy', 'aimAngle', 'facing', 'hp', 'maxHp', 'shieldHp',
+          'alive', 'pose', 'kills', 'deaths', 'primaryHeld',
+          'sigSeq', 'ultSeq', 'dashSeq', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == playerUid && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 16
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.tag is string && data.tag.size() == 4 && data.tag.matches('^[0-9]{4}$')
+        && isHeroId(data.heroId)
+        && data.team is int && data.team in [0, 1, 2]
+        && data.rp is int && data.rp >= 0 && data.rp <= 999999
+        && data.ready is bool
+        && data.isHost is bool
+        && data.x is number && data.x >= -500 && data.x <= 4000
+        && data.y is number && data.y >= -500 && data.y <= 3000
+        && data.vx is number && data.vx >= -2500 && data.vx <= 2500
+        && data.vy is number && data.vy >= -2500 && data.vy <= 2500
+        && data.aimAngle is number && data.aimAngle >= -7 && data.aimAngle <= 7
+        && data.facing is int && data.facing in [-1, 1]
+        && data.hp is int && data.hp >= 0 && data.hp <= 5000
+        && data.maxHp is int && data.maxHp >= 1 && data.maxHp <= 5000
+        && data.shieldHp is int && data.shieldHp >= 0 && data.shieldHp <= 2000
+        && data.alive is bool
+        && isAnimPose(data.pose)
+        && data.kills is int && data.kills >= 0 && data.kills <= 500
+        && data.deaths is int && data.deaths >= 0 && data.deaths <= 500
+        && data.primaryHeld is bool
+        && data.sigSeq is int && data.sigSeq >= 0 && data.sigSeq <= 1000000
+        && data.ultSeq is int && data.ultSeq >= 0 && data.ultSeq <= 1000000
+        && data.dashSeq is int && data.dashSeq >= 0 && data.dashSeq <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRtcSignal(data) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'kind', 'payload', 'createdAt'])
+        && data.keys().hasOnly(['fromUid', 'toUid', 'kind', 'payload', 'createdAt'])
+        && data.fromUid is string && isValidId(data.fromUid) && data.fromUid == request.auth.uid
+        && data.toUid is string && isValidId(data.toUid) && data.toUid != data.fromUid
+        && data.kind in ['offer', 'answer', 'ice']
+        && data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 12000
+        && data.createdAt is timestamp;
+    }
+
     // --- Public Game Profiles (NO PII / NO email) ---
     match /profiles/{userId} {
-      // Signed-in players may read public game profiles for friend lookup & global leaderboard
       allow get: if isValidId(userId) && isSignedIn();
       allow list: if isSignedIn() && resource.data.season == 1;
 
@@ -175,11 +256,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Customize profile identity
           incoming().diff(existing()).affectedKeys().hasOnly([
             'username', 'usernameLower', 'avatarHero', 'title', 'bannerColor', 'updatedAt'
           ]) ||
-          // Action: Record completed match rank & career stats
           incoming().diff(existing()).affectedKeys().hasOnly([
             'rp', 'peakRp', 'tier', 'wins', 'matches', 'kills', 'deaths',
             'damageDealt', 'winStreak', 'bestStreak', 'favoriteHero', 'updatedAt'
@@ -188,12 +267,10 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // --- Friend List Subcollection (Master Gate: owner controls their roster) ---
       match /friends/{friendId} {
         allow get: if isValidId(userId) && isValidId(friendId) && isOwner(userId);
         allow list: if isOwner(userId) && resource.data.ownerUid == request.auth.uid;
 
-        // Owner can add/sync friends OR another verified player can send a pending_in request
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(friendId)
@@ -223,7 +300,6 @@ service cloud.firestore {
         allow delete: if isVerified() && isValidId(userId) && isValidId(friendId) && isOwner(userId);
       }
 
-      // --- Match History Subcollection (strictly owner-private & immutable) ---
       match /matches/{matchId} {
         allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
         allow list: if isOwner(userId) && resource.data.ownerUid == request.auth.uid;
@@ -264,6 +340,93 @@ service cloud.firestore {
         && usernameLower.size() >= 3
         && usernameLower.size() <= 16
         && existing().uid == request.auth.uid;
+    }
+
+    // --- Cross-Device Online Multiplayer Rooms ---
+    match /rooms/{roomCode} {
+      // Strictly lookup by room code; no global room scraping
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidRoomCode(roomCode)
+        && incoming().hostUid == request.auth.uid
+        && isValidOnlineRoom(incoming(), roomCode)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidRoomCode(roomCode)
+        && isValidOnlineRoom(incoming(), roomCode)
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'mode', 'teamSize', 'mapTheme', 'status', 'seed', 'maxPlayers', 'playerCount', 'updatedAt'
+            ])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
+        );
+
+      allow delete: if isVerified()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      // Players inside a room (presence, team/hero selection, throttled fallback relay)
+      match /players/{playerUid} {
+        allow get: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(playerUid);
+        allow list: if isSignedIn() && isValidRoomCode(roomCode);
+
+        allow create: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && isOwner(playerUid)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode))
+          && isValidRoomPlayer(incoming(), playerUid)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && isOwner(playerUid)
+          && isValidRoomPlayer(incoming(), playerUid)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && (
+            isOwner(playerUid) ||
+            get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
+          );
+      }
+
+      // Recipient-scoped WebRTC SDP/ICE signaling channel
+      match /signals/{signalId} {
+        allow get: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        allow list: if isVerified()
+          && isValidRoomCode(roomCode)
+          && resource.data.toUid == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode))
+          && isValidRtcSignal(incoming())
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      }
     }
   }
 }

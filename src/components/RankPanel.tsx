@@ -316,7 +316,7 @@ export function RankPanel({
                 Global Ranked Leaderboard
               </h3>
               <p className="text-xs text-slate-300 max-w-md">
-                Sign in with Google to save your RP in the cloud and compete against real Verse Brawl players worldwide.
+                Sign in with Google to save your RP in the cloud and compete against real Battle-World players worldwide.
               </p>
               <button
                 type="button"

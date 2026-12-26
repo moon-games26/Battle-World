@@ -1061,16 +1061,22 @@ export class CanvasRenderer {
         isMe ? 5 : 4
       );
 
+      const showName = !state.demoMode && !f.isClone;
+      const shortName =
+        f.name.length > 14 ? `${f.name.slice(0, 13)}…` : f.name;
+
       if (isMe && !state.demoMode) {
-        drawBadge('YOU', '#facc15', '#0c0b16', by - 24 + bob);
+        drawBadge(`YOU · ${shortName}`, '#facc15', '#0c0b16', by - 24 + bob);
       } else if (isP2) {
-        drawBadge('P2', '#38bdf8', '#0c0b16', by - 24 + bob);
+        drawBadge(`P2 · ${shortName}`, '#38bdf8', '#0c0b16', by - 24 + bob);
       } else if (isAlly) {
-        drawBadge(f.isClone ? 'CLONE' : 'ALLY', '#38bdf8', '#0b192c', by - 22);
+        drawBadge(f.isClone ? 'CLONE' : shortName, '#38bdf8', '#0b192c', by - 22);
       } else if (f.isBoss) {
-        drawBadge('BOSS', '#4ade80', '#0c0b16', by - 22);
+        drawBadge('DOOM BOSS', '#4ade80', '#0c0b16', by - 22);
       } else if (f.isClone) {
         drawBadge('CLONE', '#f87171', '#0c0b16', by - 20);
+      } else if (showName) {
+        drawBadge(shortName, '#f8fafc', '#1e1b2e', by - 21);
       }
 
       if (f.ultChargeUpTimer > 0) {

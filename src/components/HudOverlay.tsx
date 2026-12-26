@@ -3,11 +3,14 @@ import { Flame, Gamepad2, Pause, Sparkles, Volume2, VolumeX, Wind } from 'lucide
 import { getMapTheme, getPlatformBottomY, getPlatformSurfaceY } from '../game/arena';
 import { getHero } from '../game/heroes';
 import type { HudFighterSnap, HudSnapshot, Platform } from '../game/types';
+import { FullscreenButton } from './MobileOrientationGate';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
   muted: boolean;
   showTouch: boolean;
+  onlineRoomCode?: string;
+  onlineConnLabel?: string;
   onToggleTouch: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -276,6 +279,8 @@ export function HudOverlay({
   hud,
   muted,
   showTouch,
+  onlineRoomCode,
+  onlineConnLabel,
   onToggleTouch,
   onToggleMute,
   onPause,
@@ -447,13 +452,18 @@ export function HudOverlay({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 px-1">
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-white/90 comic-text-stroke-sm">
               {hud.mapName}
             </span>
             {hud.lobbyRankLabel && (
               <span className="px-1.5 py-0.5 bg-[#0b1120]/90 border border-[#facc15]/80 rounded text-[9px] font-bold uppercase tracking-wider text-[#facc15]">
                 {hud.lobbyRankLabel}
+              </span>
+            )}
+            {onlineRoomCode && (
+              <span className="px-1.5 py-0.5 bg-sky-950/90 border border-sky-400 rounded text-[9px] font-mono-num font-bold uppercase tracking-wider text-sky-300">
+                {onlineRoomCode} · {onlineConnLabel || 'SYNC'}
               </span>
             )}
           </div>
@@ -613,6 +623,9 @@ export function HudOverlay({
         {/* Top-right Controls & Kill Feed */}
         <div className="flex flex-col items-end gap-1.5 shrink-0">
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            <FullscreenButton
+              className={`${showTouch ? 'w-10 h-10' : 'w-9 h-9'} bg-[#0b1120]/94 hover:bg-[#1e293b] border-[3px] border-[#0c0b16] comic-shadow-sm`}
+            />
             <button
               type="button"
               tabIndex={-1}

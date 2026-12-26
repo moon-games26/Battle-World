@@ -291,6 +291,197 @@
         "lobbyRankLabel",
         "createdAt"
       ]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Cross-device multiplayer room coordinated via Firestore room codes and WebRTC signaling.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ffa", "tdm", "core", "boss"]
+        },
+        "teamSize": {
+          "type": "string",
+          "enum": ["solo", "duo", "squad"]
+        },
+        "mapTheme": {
+          "type": "string",
+          "enum": ["stark_tower", "hyperbolic_wasteland", "hidden_leaf"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"]
+        },
+        "seed": {
+          "type": "number"
+        },
+        "maxPlayers": {
+          "type": "number"
+        },
+        "playerCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "mode",
+        "teamSize",
+        "mapTheme",
+        "status",
+        "seed",
+        "maxPlayers",
+        "playerCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Presence, hero/team selection, and throttled relay snapshot for a player inside an online room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "heroId": {
+          "type": "string",
+          "enum": ["ironman", "superman", "drdoom", "thor", "batman", "spiderman", "goku", "vegeta", "naruto"]
+        },
+        "team": {
+          "type": "number"
+        },
+        "rp": {
+          "type": "number"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "isHost": {
+          "type": "boolean"
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "vx": { "type": "number" },
+        "vy": { "type": "number" },
+        "aimAngle": { "type": "number" },
+        "facing": { "type": "number" },
+        "hp": { "type": "number" },
+        "maxHp": { "type": "number" },
+        "shieldHp": { "type": "number" },
+        "alive": { "type": "boolean" },
+        "pose": {
+          "type": "string",
+          "enum": ["idle", "run", "jump", "fly", "dash", "shoot", "ult", "hurt"]
+        },
+        "kills": { "type": "number" },
+        "deaths": { "type": "number" },
+        "primaryHeld": { "type": "boolean" },
+        "sigSeq": { "type": "number" },
+        "ultSeq": { "type": "number" },
+        "dashSeq": { "type": "number" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "tag",
+        "heroId",
+        "team",
+        "rp",
+        "ready",
+        "isHost",
+        "x",
+        "y",
+        "vx",
+        "vy",
+        "aimAngle",
+        "facing",
+        "hp",
+        "maxHp",
+        "shieldHp",
+        "alive",
+        "pose",
+        "kills",
+        "deaths",
+        "primaryHeld",
+        "sigSeq",
+        "ultSeq",
+        "dashSeq",
+        "updatedAt"
+      ]
+    },
+    "RtcSignal": {
+      "title": "RtcSignal",
+      "description": "Ephemeral WebRTC SDP offer/answer or ICE candidate message routed between two peers in a room.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["offer", "answer", "ice"]
+        },
+        "payload": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["fromUid", "toUid", "kind", "payload", "createdAt"]
     }
   },
   "firestore": {
@@ -309,6 +500,18 @@
     "/profiles/{userId}/matches/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRecord" },
       "description": "Recent match history records owned by a player (bounded queries)."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Active cross-device multiplayer lobby rooms looked up strictly by room code."
+    },
+    "/rooms/{roomCode}/players/{playerUid}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Roster slots and throttled fallback relay snapshots for players in a room."
+    },
+    "/rooms/{roomCode}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/RtcSignal" },
+      "description": "Recipient-scoped WebRTC SDP/ICE signaling messages inside a room."
     }
   }
 }

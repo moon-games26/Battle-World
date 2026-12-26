@@ -18,7 +18,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Verse Brawl ErrorBoundary caught:', error, info);
+    console.error('Battle-World ErrorBoundary caught:', error, info);
   }
 
   render(): ReactNode {

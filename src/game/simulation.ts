@@ -6,8 +6,9 @@ import {
   getPlatformSlopeAt,
   getPlatformSurfaceY,
 } from './arena';
+import { pickUniqueBotNames } from './botNames';
 import { getHero, HERO_IDS } from './heroes';
-import { getRankFromRp, pickRankedBotCallsign } from './ranks';
+import { getRankFromRp } from './ranks';
 import type {
   Beam,
   Fighter,
@@ -33,6 +34,14 @@ export const DASH_SPEED = 820;
 export const DASH_DURATION = 0.16;
 export const DASH_COOLDOWN = 1.65;
 
+export interface RemotePeerSpawn {
+  uid: string;
+  username: string;
+  heroId: HeroId;
+  team: TeamId;
+  rp?: number;
+}
+
 export interface CreateGameOptions {
   mode: GameModeId;
   teamSize?: TeamSize;
@@ -44,6 +53,9 @@ export interface CreateGameOptions {
   bestScore?: number;
   lobbyRankRp?: number;
   playerUsername?: string;
+  localTeam?: TeamId;
+  remotePeers?: RemotePeerSpawn[];
+  onlineMatch?: boolean;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -90,6 +102,8 @@ function createFighter(
     cloneOwnerId?: string;
     isBoss?: boolean;
     isMinion?: boolean;
+    isRemote?: boolean;
+    remoteUid?: string;
     hpScale?: number;
     rankRp?: number;
     rankLabel?: string;
@@ -110,6 +124,8 @@ function createFighter(
     cloneLife: opts.isClone ? 9.5 : undefined,
     isBoss: opts.isBoss,
     isMinion: opts.isMinion,
+    isRemote: opts.isRemote,
+    remoteUid: opts.remoteUid,
     rankRp: opts.rankRp,
     rankLabel: opts.rankLabel,
 
@@ -229,8 +245,11 @@ export function createInitialState(
   };
 
   const usesTeams = mode === 'tdm' || mode === 'boss' || teamSize !== 'solo';
-  const p1Team: TeamId = usesTeams ? 1 : 0;
-  const p1Spawn = arena.spawnPoints[0] ?? { x: 260, y: 800 };
+  const p1Team: TeamId = usesTeams ? (options.localTeam && options.localTeam > 0 ? options.localTeam : 1) : 0;
+  const p1Spawn =
+    p1Team === 2
+      ? (arena.spawnPoints[1] ?? { x: 1940, y: 800 })
+      : (arena.spawnPoints[0] ?? { x: 260, y: 800 });
   const player1 = createFighter('p1', playerHero, p1Team, p1Spawn.x, p1Spawn.y, {
     isPlayer: !demoMode,
     playerSlot: 1,
@@ -255,6 +274,48 @@ export function createInitialState(
     fighters.push(p2);
   }
 
+  // Spawn real online peer friends (if any) before filling open slots with bots
+  const remotePeers = !demoMode && options.remotePeers ? options.remotePeers : [];
+  const usedNames: string[] = [];
+  if (playerUsername) usedNames.push(playerUsername);
+  usedNames.push(player1.name);
+
+  let blueSpawnCursor = p1Team === 1 ? 2 : 0;
+  let redSpawnCursor = p1Team === 2 ? 3 : 1;
+  remotePeers.forEach((peer, idx) => {
+    usedHeroes.add(peer.heroId);
+    usedNames.push(peer.username);
+    const peerTeam: TeamId = usesTeams ? (peer.team === 2 ? 2 : 1) : 0;
+    const spIdx =
+      peerTeam === 2
+        ? (redSpawnCursor += 2) - 2
+        : peerTeam === 1
+          ? (blueSpawnCursor += 2) - 2
+          : idx + 1;
+    const sp = arena.spawnPoints[spIdx % arena.spawnPoints.length] ?? {
+      x: peerTeam === 2 ? 1860 - idx * 110 : 320 + idx * 110,
+      y: 620,
+    };
+    const peerRp = Math.max(0, Math.floor(peer.rp ?? lobbyRankRp));
+    fighters.push(
+      createFighter(`peer_${peer.uid}`, peer.heroId, peerTeam, sp.x, sp.y, {
+        isPlayer: false,
+        isRemote: true,
+        remoteUid: peer.uid,
+        name: peer.username,
+        hpScale: mode === 'boss' ? 1.2 : 1,
+        rankRp: peerRp,
+        rankLabel: getRankFromRp(peerRp).label,
+      })
+    );
+  });
+
+  // Pre-allocate strictly unique fake names for every bot slot in this match
+  const maxBotsPossible = 16;
+  const uniqueBotNames = pickUniqueBotNames(maxBotsPossible, mapSeed, usedNames);
+  let botNameIdx = 0;
+  const nextBotName = () => uniqueBotNames[botNameIdx++] ?? `Rival_${botNameIdx}`;
+
   if (mode === 'boss') {
     // Co-op Boss Raid: Solo = 0 allies, Duo = 1 ally total (2 heroes), Squad = 2 allies total (3 heroes)
     const desiredBlue = teamSize === 'solo' ? 1 : teamSize === 'duo' ? 2 : 3;
@@ -262,11 +323,11 @@ export function createInitialState(
     const alliesNeeded = Math.max(0, desiredBlue - currentBlue);
     for (let i = 0; i < alliesNeeded; i++) {
       const allyHero = pickBotHero(i);
-      const allySp = arena.spawnPoints[2 + i * 2] ?? { x: 340 + i * 110, y: 500 };
+      const allySp = arena.spawnPoints[(2 + i * 2) % arena.spawnPoints.length] ?? { x: 340 + i * 110, y: 500 };
       const br = makeBotRank(i + 1);
       fighters.push(
         createFighter(`ally_${i + 1}`, allyHero, 1, allySp.x, allySp.y, {
-          name: pickRankedBotCallsign(i, mapSeed),
+          name: nextBotName(),
           hpScale: 1.2,
           rankRp: br.rp,
           rankLabel: br.label,
@@ -274,7 +335,7 @@ export function createInitialState(
       );
     }
   } else if (usesTeams) {
-    // Blue vs Red squads: Solo (TDM) = 1v1, Duo = 2v2, Squad = 3v3
+    // Blue vs Red squads: Solo (1v1), Duo (2v2), Squad v Squad (3v3)
     const perTeam = teamSize === 'solo' ? 1 : teamSize === 'duo' ? 2 : 3;
     const currentBlue = fighters.filter((f) => f.team === 1).length;
     const currentRed = fighters.filter((f) => f.team === 2).length;
@@ -283,11 +344,11 @@ export function createInitialState(
 
     for (let i = 0; i < blueNeeded; i++) {
       const h = pickBotHero(i);
-      const sp = arena.spawnPoints[2 + i * 2] ?? { x: 300 + i * 120, y: 600 };
+      const sp = arena.spawnPoints[(blueSpawnCursor + i * 2) % arena.spawnPoints.length] ?? { x: 300 + i * 120, y: 600 };
       const br = makeBotRank(i + 2);
       fighters.push(
         createFighter(`bot_b_${i}`, h, 1, sp.x, sp.y, {
-          name: pickRankedBotCallsign(i, mapSeed),
+          name: nextBotName(),
           rankRp: br.rp,
           rankLabel: br.label,
         })
@@ -295,11 +356,11 @@ export function createInitialState(
     }
     for (let i = 0; i < redNeeded; i++) {
       const h = pickBotHero(i + 3);
-      const sp = arena.spawnPoints[1 + i * 2] ?? { x: 1900 - i * 120, y: 600 };
+      const sp = arena.spawnPoints[(redSpawnCursor + i * 2) % arena.spawnPoints.length] ?? { x: 1900 - i * 120, y: 600 };
       const br = makeBotRank(i + 5);
       fighters.push(
         createFighter(`bot_r_${i}`, h, 2, sp.x, sp.y, {
-          name: pickRankedBotCallsign(i + 3, mapSeed),
+          name: nextBotName(),
           rankRp: br.rp,
           rankLabel: br.label,
         })
@@ -307,14 +368,15 @@ export function createInitialState(
     }
   } else {
     // Solo FFA or Solo Energy Core: 6 total free-for-all combatants
-    const botSlots = splitScreen ? 4 : 5;
+    const desiredTotal = 6;
+    const botSlots = Math.max(0, desiredTotal - fighters.length);
     for (let i = 0; i < botSlots; i++) {
       const h = pickBotHero(i);
-      const sp = arena.spawnPoints[(i + (splitScreen ? 2 : 1)) % arena.spawnPoints.length];
+      const sp = arena.spawnPoints[(i + fighters.length) % arena.spawnPoints.length];
       const br = makeBotRank(i + 1);
       fighters.push(
         createFighter(`bot_${i}`, h, 0, sp.x, sp.y, {
-          name: pickRankedBotCallsign(i, mapSeed),
+          name: nextBotName(),
           rankRp: br.rp,
           rankLabel: br.label,
         })
@@ -357,6 +419,7 @@ export function createInitialState(
     hitstopTimer: 0,
     demoMode,
     splitScreen,
+    onlineMatch: Boolean(options.onlineMatch),
 
     playerId: 'p1',
     player2Id,

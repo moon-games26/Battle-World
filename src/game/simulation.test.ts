@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBotInput } from './ai';
 import { createArena, MAP_THEME_IDS } from './arena';
+import { BOT_NAME_POOL, pickUniqueBotNames } from './botNames';
 import { HERO_IDS, HERO_REGISTRY } from './heroes';
 import {
   generateRoomCode,
@@ -415,3 +416,64 @@ test('ranked match initialization stamps lobby rank and player username into HUD
     true
   );
 });
+
+test('BOT_NAME_POOL has 1000+ strictly unique fake names and pickUniqueBotNames excludes real players', () => {
+  assert.ok(BOT_NAME_POOL.length >= 1000, `Expected >=1000 bot names, got ${BOT_NAME_POOL.length}`);
+  const lowerSet = new Set(BOT_NAME_POOL.map((n) => n.toLowerCase()));
+  assert.equal(lowerSet.size, BOT_NAME_POOL.length, 'Bot name pool must not contain case-insensitive duplicates');
+
+  const sampleA = pickUniqueBotNames(16, 42, ['NovaAce', BOT_NAME_POOL[0]]);
+  assert.equal(sampleA.length, 16);
+  assert.equal(new Set(sampleA.map((n) => n.toLowerCase())).size, 16);
+  assert.equal(sampleA.includes('NovaAce'), false);
+  assert.equal(sampleA.includes(BOT_NAME_POOL[0]), false);
+
+  const sampleB = pickUniqueBotNames(6, 999, ['NovaAce']);
+  assert.equal(new Set(sampleB).size, 6);
+  assert.notDeepEqual(sampleA.slice(0, 6), sampleB);
+});
+
+test('matches assign unique fake names to bots and spawn remote online friends with real usernames', () => {
+  const ffa = createInitialState('ironman', {
+    mode: 'ffa',
+    teamSize: 'solo',
+    mapTheme: 'stark_tower',
+    mapSeed: 777,
+    playerUsername: 'AcePlayer',
+  });
+  const names = ffa.fighters.map((f) => f.name.toLowerCase());
+  assert.equal(new Set(names).size, ffa.fighters.length);
+
+  const duel = createInitialState('goku', {
+    mode: 'tdm',
+    teamSize: 'solo',
+    mapTheme: 'hyperbolic_wasteland',
+    mapSeed: 123,
+    playerUsername: 'HostHero',
+    localTeam: 1,
+    onlineMatch: true,
+    remotePeers: [{ uid: 'friend1', username: 'FriendPro', heroId: 'vegeta', team: 2, rp: 1400 }],
+  });
+  assert.equal(duel.onlineMatch, true);
+  assert.equal(duel.fighters.length, 2);
+  const friend = duel.fighters.find((f) => f.isRemote);
+  assert.ok(friend);
+  assert.equal(friend.name, 'FriendPro');
+  assert.equal(friend.team, 2);
+  assert.equal(friend.remoteUid, 'friend1');
+
+  const squadVsSquad = createInitialState('naruto', {
+    mode: 'tdm',
+    teamSize: 'squad',
+    mapTheme: 'hidden_leaf',
+    mapSeed: 555,
+    playerUsername: 'LeaderX',
+    localTeam: 1,
+    onlineMatch: true,
+    remotePeers: [{ uid: 'ally1', username: 'MateOne', heroId: 'spiderman', team: 1, rp: 1200 }],
+  });
+  assert.equal(squadVsSquad.fighters.filter((f) => f.team === 1).length, 3);
+  assert.equal(squadVsSquad.fighters.filter((f) => f.team === 2).length, 3);
+  assert.equal(new Set(squadVsSquad.fighters.map((f) => f.name.toLowerCase())).size, 6);
+});
+

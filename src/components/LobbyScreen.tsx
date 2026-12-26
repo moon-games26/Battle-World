@@ -3,7 +3,6 @@ import {
   Check,
   Copy,
   Crown,
-  Edit3,
   Flame,
   Globe,
   LogOut,
@@ -25,6 +24,7 @@ import {
 import { getMapTheme, MAP_THEME_IDS, MAP_THEMES } from '../game/arena';
 import { getHero, HERO_IDS, HERO_REGISTRY, UNIVERSE_GROUPS } from '../game/heroes';
 import { getTeamSizeLabel, type RoomState } from '../game/multiplayer';
+import { getMultiplayerFormatLabel, type OnlineSessionState } from '../game/onlineSync';
 import type { FriendRecord, LeaderboardEntry, PlayerProfile } from '../game/profileStore';
 import { getRankFromRp, type LocalMatchHistoryItem } from '../game/ranks';
 import type { GameModeId, HeroId, MapThemeId, TeamSize, Universe } from '../game/types';
@@ -32,6 +32,7 @@ import { BiomeArtCanvas } from './BiomeArtCanvas';
 import { FriendsPanel } from './FriendsPanel';
 import { HeroPortrait } from './HeroPortrait';
 import { HeroStage } from './HeroStage';
+import { FullscreenButton } from './MobileOrientationGate';
 import { RankBadge } from './RankBadge';
 import { RankPanel } from './RankPanel';
 
@@ -47,6 +48,7 @@ interface LobbyScreenProps {
   splitScreen: boolean;
   muted: boolean;
   room: RoomState;
+  online: OnlineSessionState;
   profile: PlayerProfile;
   friends: FriendRecord[];
   matches: LocalMatchHistoryItem[];
@@ -64,6 +66,9 @@ interface LobbyScreenProps {
   onHostRoom: () => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
+  onSwitchRoomTeam: () => void;
+  onToggleRoomReady: () => void;
+  onStartOnlineMatch: () => void;
   onStartMatchmaking: () => void;
   onCancelMatchmaking: () => void;
   onLaunchMatchNow: () => void;
@@ -185,22 +190,25 @@ function LogoEmblem() {
           strokeLinejoin="round"
         />
       </svg>
-      <div className="flex items-baseline gap-1 leading-none">
+      <div className="flex items-baseline gap-0.5 leading-none">
         <span className="font-display font-bold text-xl sm:text-2xl tracking-tight text-white comic-text-stroke-sm">
-          VERSE
+          BATTLE
+        </span>
+        <span className="font-display font-bold text-lg sm:text-xl text-rose-400 comic-text-stroke-sm">
+          -
         </span>
         <span className="font-display font-bold text-xl sm:text-2xl tracking-tight text-[#facc15] comic-text-stroke-sm">
-          BRAWL
+          WORLD
         </span>
       </div>
     </div>
   );
 }
 
-const TEAM_SIZE_OPTIONS: { id: TeamSize; label: string; icon: typeof User }[] = [
-  { id: 'solo', label: 'Solo', icon: User },
-  { id: 'duo', label: 'Duo', icon: Users },
-  { id: 'squad', label: 'Squad', icon: Shield },
+const TEAM_SIZE_OPTIONS: { id: TeamSize; label: string; mpLabel: string; icon: typeof User }[] = [
+  { id: 'solo', label: 'Solo', mpLabel: '1v1', icon: User },
+  { id: 'duo', label: 'Duo', mpLabel: '2v2', icon: Users },
+  { id: 'squad', label: 'Squad', mpLabel: 'Squad v Squad', icon: Shield },
 ];
 
 export function LobbyScreen({
@@ -213,6 +221,7 @@ export function LobbyScreen({
   splitScreen,
   muted,
   room,
+  online,
   profile,
   friends,
   matches,
@@ -230,6 +239,9 @@ export function LobbyScreen({
   onHostRoom,
   onJoinRoom,
   onLeaveRoom,
+  onSwitchRoomTeam,
+  onToggleRoomReady,
+  onStartOnlineMatch,
   onStartMatchmaking,
   onCancelMatchmaking,
   onLaunchMatchNow,
@@ -257,9 +269,10 @@ export function LobbyScreen({
     return HERO_IDS.filter((id) => HERO_REGISTRY[id].universe === universeFilter);
   }, [universeFilter]);
 
+  const activeRoomCode = online.active && online.room ? online.room.roomCode : room.code;
   const handleCopyCode = () => {
-    if (!room.code) return;
-    void navigator.clipboard?.writeText(room.code);
+    if (!activeRoomCode) return;
+    void navigator.clipboard?.writeText(activeRoomCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
@@ -325,6 +338,8 @@ export function LobbyScreen({
               title={profile.isCloudSynced ? 'Cloud Saved' : 'Local Save'}
             />
           </button>
+
+          <FullscreenButton className="w-9 h-9 bg-[#1e293b] hover:bg-[#334155] border-[3px] border-[#0c0b16] comic-shadow-sm" />
 
           <button
             type="button"
@@ -809,40 +824,224 @@ export function LobbyScreen({
         )}
 
         {tab === 'online' && (
-          <div className="flex-1 min-h-0 flex items-start sm:items-center justify-center max-w-3xl w-full mx-auto overflow-y-auto roster-scroll py-2">
-            <div className="w-full bg-[#0b1120]/94 border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex-1 min-h-0 flex items-start sm:items-center justify-center max-w-4xl w-full mx-auto overflow-y-auto roster-scroll py-2">
+            <div className="w-full bg-[#0b1120]/94 border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-4 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display font-bold uppercase text-3xl text-white comic-text-stroke-sm">
-                    Ranked Online Matchmaking
+                  <h2 className="font-display font-bold uppercase text-2xl sm:text-3xl text-white comic-text-stroke-sm">
+                    Online Multiplayer
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                    Matches you into {getTeamSizeLabel(selectedMode, teamSize)} lobbies scaled to{' '}
+                    Play <strong className="text-sky-300">{getMultiplayerFormatLabel(teamSize)}</strong> with friends on any device or queue ranked matchmaking at{' '}
                     <span className="font-bold" style={{ color: myRank.tierDef.primary }}>
-                      {myRank.label} ({profile.rp.toLocaleString()} RP)
+                      {myRank.label}
                     </span>
                     .
                   </p>
                 </div>
-                <div className="flex items-center gap-1 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg p-1">
-                  {TEAM_SIZE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onSelectTeamSize(opt.id)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
-                        teamSize === opt.id
-                          ? 'bg-sky-400 text-[#0c0b16]'
-                          : 'text-slate-300 hover:bg-[#1e293b]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+
+                {/* Explicit 1v1 / 2v2 / Squad v Squad Format Selector */}
+                <div className="flex items-center gap-1 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg p-1" role="radiogroup" aria-label="Multiplayer format">
+                  {TEAM_SIZE_OPTIONS.map((opt) => {
+                    const active = teamSize === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => onSelectTeamSize(opt.id)}
+                        className={`px-2.5 sm:px-3 py-1.5 rounded text-[11px] font-display font-bold uppercase whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-[#facc15] text-[#0c0b16]'
+                            : 'text-slate-300 hover:bg-[#1e293b]'
+                        }`}
+                      >
+                        {opt.mpLabel}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {room.status === 'matchmaking' ? (
+              {/* Google Sign-In Banner for real cross-device rooms */}
+              {!profile.isCloudSynced && !online.active && (
+                <div className="px-4 py-3 bg-sky-950/70 border-2 border-sky-400 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display font-bold uppercase text-sm text-sky-300">
+                      Sign In To Play Friends Across Devices
+                    </div>
+                    <p className="text-[11px] text-slate-200 mt-0.5">
+                      Sign in with Google so you and your friends can join the same room code from different phones, laptops, or networks.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={onSignIn}
+                    className="px-4 py-2 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-xs border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {authBusy ? 'Signing In...' : 'Sign In With Google'}
+                  </button>
+                </div>
+              )}
+
+              {/* Active Cross-Device Firestore + WebRTC Room */}
+              {online.active && online.room ? (
+                <div className="p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                          Cross-Device Room Code
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
+                            online.connectionMode === 'p2p'
+                              ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                              : online.connectionMode === 'relay'
+                                ? 'bg-sky-950 border-sky-400 text-sky-300'
+                                : 'bg-amber-950 border-amber-400 text-amber-300'
+                          }`}
+                        >
+                          {online.connectionMode === 'p2p'
+                            ? `Direct P2P (${online.p2pCount})`
+                            : online.connectionMode === 'relay'
+                              ? 'Cloud Relay Active'
+                              : 'Waiting For Friends'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="font-mono-num text-3xl text-[#facc15] tracking-widest">
+                          {online.room.roomCode}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyCode}
+                          aria-label="Copy room code"
+                          className="p-2 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-white cursor-pointer"
+                        >
+                          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                        </button>
+                        <span className="ml-1 px-2 py-1 bg-[#020617] border border-slate-700 rounded font-display font-bold uppercase text-xs text-sky-300">
+                          {getMultiplayerFormatLabel(online.room.teamSize)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={onSwitchRoomTeam}
+                        className="px-3 py-1.5 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-xs font-bold uppercase text-white cursor-pointer"
+                      >
+                        Switch Team
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleRoomReady}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 border-2 border-[#0c0b16] rounded text-xs font-bold uppercase text-white cursor-pointer"
+                      >
+                        {online.players.find((p) => p.uid === online.myUid)?.ready ? 'Ready ✓' : 'Ready Up'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onLeaveRoom}
+                        className="px-3 py-1.5 bg-[#1e293b] hover:bg-rose-900 border-2 border-[#0c0b16] rounded text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Leave
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Blue Squad vs Red Squad Live Slots */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {([1, 2] as const).map((teamId) => {
+                      const perTeam = online.room?.teamSize === 'solo' ? 1 : online.room?.teamSize === 'duo' ? 2 : 3;
+                      const teamPlayers = online.players.filter((p) => (teamId === 1 ? p.team !== 2 : p.team === 2));
+                      return (
+                        <div
+                          key={teamId}
+                          className={`p-3 rounded-xl border-[3px] bg-[#020617] space-y-2 ${
+                            teamId === 1 ? 'border-sky-400' : 'border-rose-400'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={`font-display font-bold uppercase text-sm ${
+                                teamId === 1 ? 'text-sky-300' : 'text-rose-300'
+                              }`}
+                            >
+                              {teamId === 1 ? 'Blue Squad' : 'Red Squad'}
+                            </span>
+                            <span className="font-mono-num text-[10px] text-slate-400">
+                              {teamPlayers.length}/{perTeam} Human
+                            </span>
+                          </div>
+                          {Array.from({ length: perTeam }).map((_, idx) => {
+                            const member = teamPlayers[idx];
+                            if (!member) {
+                              return (
+                                <div
+                                  key={idx}
+                                  className="px-2.5 py-2 rounded border border-dashed border-slate-700 text-[11px] font-bold text-slate-500 flex items-center justify-between"
+                                >
+                                  <span>Open Slot {idx + 1}</span>
+                                  <span className="text-[9px] uppercase">Bot Fill</span>
+                                </div>
+                              );
+                            }
+                            const mr = getRankFromRp(member.rp);
+                            return (
+                              <div
+                                key={member.uid}
+                                className="px-2.5 py-1.5 rounded bg-[#0f172a] border border-slate-700 flex items-center gap-2"
+                              >
+                                <HeroPortrait heroId={member.heroId} size={30} />
+                                <div className="min-w-0 flex-1 leading-tight">
+                                  <div className="font-bold text-xs text-white truncate">
+                                    {member.username}
+                                    {member.uid === online.myUid ? ' (You)' : ''}
+                                    {member.isHost ? ' · Host' : ''}
+                                  </div>
+                                  <div className="flex items-center gap-1 text-[9px] font-bold">
+                                    <span style={{ color: mr.tierDef.primary }}>{mr.label}</span>
+                                    <span className="text-slate-400">· {getHero(member.heroId).name}</span>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`text-[10px] font-bold uppercase ${
+                                    member.ready ? 'text-emerald-400' : 'text-amber-300'
+                                  }`}
+                                >
+                                  {member.ready ? 'Ready' : 'Wait'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {online.room.hostUid === online.myUid ? (
+                    <button
+                      type="button"
+                      data-start="true"
+                      onClick={onStartOnlineMatch}
+                      className="w-full py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-xl border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Play className="w-5 h-5 fill-current" />
+                      Start {getMultiplayerFormatLabel(online.room.teamSize)} Match ({online.players.length} Player{online.players.length === 1 ? '' : 's'})
+                    </button>
+                  ) : (
+                    <div className="py-2.5 text-center text-xs font-bold uppercase tracking-wider text-amber-300 bg-[#020617] border-2 border-slate-700 rounded-lg">
+                      Waiting for Host to start the match...
+                    </div>
+                  )}
+                </div>
+              ) : room.status === 'matchmaking' ? (
                 <div className="p-4 sm:p-5 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -856,17 +1055,12 @@ export function LobbyScreen({
                         <div className="text-xs text-slate-300 mt-1">
                           {room.queueStage || 'Scanning open ranked lobbies...'}
                         </div>
-                        <div className="text-[10px] font-bold text-amber-300 mt-0.5">
-                          Bracket: {room.queueBandLabel}
-                        </div>
                       </div>
                     </div>
                     <span className="font-mono-num text-sm font-bold text-sky-300 px-2.5 py-1 bg-[#020617] border-2 border-[#0c0b16] rounded shrink-0">
                       {room.members.length}/{room.targetPlayers}
                     </span>
                   </div>
-
-                  {/* Queue Progress Bar */}
                   <div className="h-3 bg-[#020617] border-2 border-[#0c0b16] rounded overflow-hidden">
                     <div
                       className="h-full bg-[#facc15] transition-all duration-300"
@@ -875,41 +1069,6 @@ export function LobbyScreen({
                       }}
                     />
                   </div>
-
-                  {/* Live Slot Preview */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {Array.from({ length: room.targetPlayers }).map((_, idx) => {
-                      const peer = room.members[idx];
-                      const peerRank = peer ? getRankFromRp(peer.rp ?? profile.rp) : null;
-                      return (
-                        <div
-                          key={idx}
-                          className={`px-2.5 py-1.5 rounded border-2 flex items-center gap-2 ${
-                            peer
-                              ? 'bg-[#020617] border-sky-400 text-white'
-                              : 'bg-[#020617]/60 border-slate-700 text-slate-400'
-                          }`}
-                        >
-                          {peer && peerRank ? (
-                            <>
-                              <HeroPortrait heroId={peer.heroId} size={26} />
-                              <div className="min-w-0 flex-1 leading-tight">
-                                <div className="text-xs font-bold truncate">{peer.name}</div>
-                                <div className="text-[9px] font-bold truncate" style={{ color: peerRank.tierDef.primary }}>
-                                  {peerRank.label}
-                                </div>
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-[10px] font-bold uppercase tracking-wider">
-                              Slot {idx + 1} · {myRank.label} AI
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
@@ -930,80 +1089,58 @@ export function LobbyScreen({
                     </button>
                   </div>
                 </div>
-              ) : room.status === 'idle' || room.status === 'error' ? (
+              ) : room.status === 'hosting' || room.status === 'joined' ? (
+                <div className="p-4 bg-[#0f172a] border-[3px] border-sky-400 rounded-xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-400">Local Same-Browser Room</div>
+                      <span className="font-mono-num text-2xl text-sky-300 tracking-widest">{room.code}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onLeaveRoom}
+                      className="px-3 py-1.5 bg-[#1e293b] hover:bg-rose-900 border-2 border-[#0c0b16] rounded text-xs font-bold cursor-pointer"
+                    >
+                      Leave
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={() => onPlay(selectedHero)}
+                    className="w-full py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+                  >
+                    Launch Match ({getMultiplayerFormatLabel(teamSize)})
+                  </button>
+                </div>
+              ) : (
                 <div className="space-y-3">
-                  {/* Active Player Rank Card Banner */}
-                  <div className="px-3.5 py-2.5 bg-[#0f172a] border-2 border-slate-700 rounded-xl flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <RankBadge tier={myRank.tier} divisionRoman={myRank.divisionRoman} size={34} />
-                      <div className="min-w-0">
-                        <div className="font-display font-bold text-sm text-white truncate">
-                          {profile.username}{' '}
-                          <span className="font-mono-num text-[10px] text-slate-400">#{profile.tag}</span>
-                        </div>
-                        <div className="text-[10px] font-bold" style={{ color: myRank.tierDef.primary }}>
-                          {myRank.label} · {profile.rp.toLocaleString()} RP · Entry:{' '}
-                          {myRank.tierDef.entryFee === 0 ? 'Free' : `-${myRank.tierDef.entryFee} RP`}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onChangeTab('friends')}
-                      className="px-2.5 py-1 bg-[#1e293b] hover:bg-[#334155] border border-[#0c0b16] rounded text-[10px] font-bold uppercase text-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Edit3 className="w-3 h-3" /> Edit
-                    </button>
-                  </div>
-
-                  {/* Prominent Auto Matchmaking Card */}
-                  <div className="p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-display font-bold uppercase text-xl text-[#facc15] flex items-center gap-2">
-                        <Radar className="w-5 h-5" />
-                        Ranked Auto Matchmaking
-                      </div>
-                      <p className="text-xs text-slate-300 mt-0.5">
-                        Pairs players near <strong className="text-white">{myRank.label}</strong> in{' '}
-                        {getTeamSizeLabel(selectedMode, teamSize)} on {activeMap.shortName}, filling remaining slots with {myRank.label}-scaled AI.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onStartMatchmaking}
-                      className="px-6 py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Radar className="w-4 h-4" />
-                      Find Match
-                    </button>
-                  </div>
-
-                  {/* Private Host / Join Room Code */}
+                  {/* Host / Join Cross-Device Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl space-y-2.5 flex flex-col justify-between">
                       <div>
-                        <div className="font-display font-bold uppercase text-lg text-white">
-                          Host Private Room
+                        <div className="font-display font-bold uppercase text-lg text-[#facc15]">
+                          Create Friends Room
                         </div>
                         <p className="text-[11px] text-slate-300 mt-1">
-                          Creates a shareable code using your callsign <strong className="text-[#facc15]">{profile.username}</strong> and rank <strong className="text-white">{myRank.label}</strong>.
+                          Hosts a real online <strong className="text-white">{getMultiplayerFormatLabel(teamSize)}</strong> room on {activeMap.shortName}. Share the code with friends on any phone or PC!
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={onHostRoom}
-                        className="w-full py-2 bg-[#1e293b] hover:bg-[#334155] text-[#facc15] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+                        className="w-full py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer"
                       >
-                        Create Room Code
+                        Host {getMultiplayerFormatLabel(teamSize)} Room
                       </button>
                     </div>
 
                     <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl space-y-2.5">
                       <div className="font-display font-bold uppercase text-lg text-sky-300">
-                        Join Room
+                        Join Friend’s Code
                       </div>
                       <label className="block text-[11px] font-bold uppercase text-slate-400">
-                        Room Code
+                        6-Character Room Code
                         <input
                           type="text"
                           value={joinCode}
@@ -1021,89 +1158,45 @@ export function LobbyScreen({
                       </button>
                     </div>
                   </div>
-                </div>
-              ) : (
-                <div className="p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Room Code</div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="font-mono-num text-3xl text-[#facc15] tracking-widest">
-                          {room.code}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleCopyCode}
-                          aria-label="Copy room code"
-                          className="p-2 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-white cursor-pointer"
-                        >
-                          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                        </button>
+
+                  {/* Quick Ranked Auto Matchmaking */}
+                  <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-display font-bold uppercase text-lg text-white flex items-center gap-2">
+                        <Radar className="w-4 h-4 text-[#facc15]" />
+                        Quick Ranked Matchmaking
                       </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Auto-queues <strong className="text-white">{getMultiplayerFormatLabel(teamSize)}</strong> scaled to <strong style={{ color: myRank.tierDef.primary }}>{myRank.label}</strong> with unique bots filling empty seats.
+                      </p>
                     </div>
                     <button
                       type="button"
-                      onClick={onLeaveRoom}
-                      className="px-3 py-1.5 bg-[#1e293b] hover:bg-rose-900 border-2 border-[#0c0b16] rounded text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      onClick={onStartMatchmaking}
+                      className="px-5 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-[#facc15] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] rounded-lg flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Leave
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {room.members.map((m) => {
-                      const mr = getRankFromRp(m.rp ?? profile.rp);
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between px-3 py-2 bg-[#020617] border-2 border-[#0c0b16] rounded"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <HeroPortrait heroId={m.heroId} size={32} />
-                            <div className="min-w-0">
-                              <div className="font-bold text-sm text-white truncate">
-                                {m.name} {m.isHost ? '· Host' : ''}
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <RankBadge tier={mr.tier} divisionRoman={mr.divisionRoman} size={16} />
-                                <span className="text-[10px] font-bold" style={{ color: mr.tierDef.primary }}>
-                                  {mr.label}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold text-emerald-400 shrink-0">
-                            {getHero(m.heroId).name} · Ready
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      data-start="true"
-                      onClick={() => onPlay(selectedHero)}
-                      className="flex-1 py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-xl border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Play className="w-5 h-5 fill-current" />
-                      Launch Match ({room.members.length} Peer{room.members.length === 1 ? '' : 's'} + Bots)
+                      <Radar className="w-4 h-4" />
+                      Find Match
                     </button>
                   </div>
                 </div>
               )}
 
-              {room.message && room.status !== 'matchmaking' && (
-                <p className={`text-xs font-bold ${room.status === 'error' ? 'text-rose-400' : 'text-emerald-300'}`}>
-                  {room.message}
+              {(online.error || room.message) && room.status !== 'matchmaking' && (
+                <p className={`text-xs font-bold ${online.error || room.status === 'error' ? 'text-rose-400' : 'text-emerald-300'}`}>
+                  {online.error || room.message}
                 </p>
               )}
 
+              {online.statusText && online.active && (
+                <p className="text-[11px] font-bold text-sky-300">{online.statusText}</p>
+              )}
+
               <div className="pt-2 border-t-2 border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                <span>WebRTC DataChannel: {room.rtcReady ? 'Supported in Browser' : 'Unavailable'}</span>
-                <span>Local Split-Screen: P1 WASD+F/E/Q · P2 Arrows+//,./Enter</span>
+                <span>
+                  Cross-Device Sync: {profile.isCloudSynced ? 'WebRTC P2P + Cloud Relay Ready' : 'Sign in with Google to enable'}
+                </span>
+                <span>Local Split-Screen: P1 WASD · P2 Arrows</span>
               </div>
             </div>
           </div>

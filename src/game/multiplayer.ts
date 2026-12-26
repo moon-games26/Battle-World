@@ -111,7 +111,7 @@ export class RoomLobbyClient {
     this.onUpdate = onUpdate;
     this.onStartMatch = onStartMatch;
     if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
-      this.channel = new BroadcastChannel('verse_brawl_p2p_lobby');
+      this.channel = new BroadcastChannel('battle_world_p2p_lobby');
       this.channel.onmessage = (ev: MessageEvent<ChannelMsg>) => this.handleMessage(ev.data);
     }
   }

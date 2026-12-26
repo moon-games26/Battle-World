@@ -1,0 +1,12 @@
+{
+  "id": "/",
+  "name": "Battle-World",
+  "short_name": "BattleWorld",
+  "description": "High-craft pixel-art 2D side-scrolling arena shooter featuring crossover fighters, flight combat, online 1v1/2v2/Squad v Squad rooms, and ranked matchmaking.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19"
+}

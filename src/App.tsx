@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { HudOverlay } from './components/HudOverlay';
 import { LobbyScreen, type LobbyTab } from './components/LobbyScreen';
+import {
+  isMobileViewport,
+  MobileOrientationGate,
+  requestFullscreenLandscape,
+} from './components/MobileOrientationGate';
 import { PauseModal, ResultModal } from './components/StatusModal';
 import { TouchControls } from './components/TouchControls';
 import { auth, signInWithGoogle, signOutAccount } from './firebase';
@@ -11,6 +16,7 @@ import { GameAudio } from './game/audio';
 import { HERO_IDS } from './game/heroes';
 import { InputManager } from './game/input';
 import { RoomLobbyClient, type RoomState } from './game/multiplayer';
+import { OnlineRoomManager, type OnlineSessionState } from './game/onlineSync';
 import {
   acceptFriendRequestCloud,
   type FriendRecord,
@@ -56,6 +62,7 @@ import type {
   MapThemeId,
   MatchSnapshot,
   PlayerInput,
+  TeamId,
   TeamSize,
 } from './game/types';
 
@@ -169,6 +176,17 @@ export default function App() {
     };
   });
 
+  const [online, setOnline] = useState<OnlineSessionState>({
+    active: false,
+    room: null,
+    players: [],
+    myUid: '',
+    connectionMode: 'idle',
+    p2pCount: 0,
+    error: '',
+    statusText: '',
+  });
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const screenRef = useRef<ScreenState>(screen);
   const heroRef = useRef<HeroId>(selectedHero);
@@ -184,6 +202,7 @@ export default function App() {
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const inputRef = useRef<InputManager | null>(null);
   const lobbyClientRef = useRef<RoomLobbyClient | null>(null);
+  const onlineRef = useRef<OnlineRoomManager | null>(null);
   const sizeRef = useRef({ width: 1280, height: 720 });
 
   const stateRef = useRef<GameState>(
@@ -216,6 +235,7 @@ export default function App() {
   useEffect(() => {
     heroRef.current = selectedHero;
     lobbyClientRef.current?.syncHero(selectedHero);
+    void onlineRef.current?.updateMyHero(selectedHero);
     try {
       window.localStorage.setItem(STORAGE_HERO, selectedHero);
     } catch {
@@ -229,6 +249,7 @@ export default function App() {
 
   useEffect(() => {
     modeRef.current = selectedMode;
+    void onlineRef.current?.updateRoomSettings({ mode: selectedMode });
     try {
       window.localStorage.setItem(STORAGE_MODE, selectedMode);
     } catch {
@@ -238,6 +259,7 @@ export default function App() {
 
   useEffect(() => {
     teamSizeRef.current = teamSize;
+    void onlineRef.current?.updateRoomSettings({ teamSize });
     try {
       window.localStorage.setItem(STORAGE_TEAM_SIZE, teamSize);
     } catch {
@@ -247,6 +269,7 @@ export default function App() {
 
   useEffect(() => {
     mapRef.current = selectedMap;
+    void onlineRef.current?.updateRoomSettings({ mapTheme: selectedMap });
     try {
       window.localStorage.setItem(STORAGE_MAP, selectedMap);
     } catch {
@@ -257,6 +280,23 @@ export default function App() {
   useEffect(() => {
     splitRef.current = splitScreen;
   }, [splitScreen]);
+
+  // Auto-request fullscreen landscape on mobile on first user gesture
+  useEffect(() => {
+    if (!isMobileViewport()) return;
+    let done = false;
+    const onFirstGesture = () => {
+      if (done) return;
+      done = true;
+      void requestFullscreenLandscape();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('touchend', onFirstGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('touchend', onFirstGesture);
+    };
+  }, []);
 
   useEffect(() => {
     showTouchRef.current = showTouch;
@@ -440,15 +480,27 @@ export default function App() {
 
   const handleInviteFriend = useCallback((_friend: FriendRecord) => {
     const p = profileRef.current;
-    lobbyClientRef.current?.hostRoom(
-      p.username,
-      heroRef.current,
-      modeRef.current,
-      mapRef.current,
-      teamSizeRef.current,
-      p.rp,
-      p.tag
-    );
+    if (onlineRef.current?.isSignedInVerified()) {
+      void onlineRef.current.createRoom({
+        username: p.username,
+        tag: p.tag,
+        heroId: heroRef.current,
+        mode: modeRef.current === 'ffa' ? 'tdm' : modeRef.current,
+        teamSize: teamSizeRef.current,
+        mapTheme: mapRef.current,
+        rp: p.rp,
+      });
+    } else {
+      lobbyClientRef.current?.hostRoom(
+        p.username,
+        heroRef.current,
+        modeRef.current,
+        mapRef.current,
+        teamSizeRef.current,
+        p.rp,
+        p.tag
+      );
+    }
     setLobbyTab('online');
     setScreen('title');
   }, []);
@@ -535,8 +587,19 @@ export default function App() {
   const startMatch = useCallback(
     (
       heroId?: HeroId,
-      override?: { mode?: GameModeId; teamSize?: TeamSize; mapTheme?: MapThemeId; seed?: number }
+      override?: {
+        mode?: GameModeId;
+        teamSize?: TeamSize;
+        mapTheme?: MapThemeId;
+        seed?: number;
+        localTeam?: TeamId;
+        onlineMatch?: boolean;
+        remotePeers?: { uid: string; username: string; heroId: HeroId; team: TeamId; rp?: number }[];
+      }
     ) => {
+      if (isMobileViewport()) {
+        void requestFullscreenLandscape();
+      }
       const hero = heroId ?? heroRef.current;
       const mode = override?.mode ?? modeRef.current;
       const nextTeamSize = override?.teamSize ?? teamSizeRef.current;
@@ -553,12 +616,15 @@ export default function App() {
         teamSize: nextTeamSize,
         mapTheme,
         mapSeed: seed,
-        splitScreen: splitRef.current,
+        splitScreen: override?.onlineMatch ? false : splitRef.current,
         player2Hero: p2HeroRef.current,
         demoMode: false,
         bestScore: readBestKills(),
         lobbyRankRp: p.rp,
         playerUsername: p.username,
+        localTeam: override?.localTeam,
+        remotePeers: override?.remotePeers,
+        onlineMatch: override?.onlineMatch,
       });
       stateRef.current = fresh;
       const p1 = fresh.fighters.find((f) => f.id === fresh.playerId);
@@ -578,7 +644,7 @@ export default function App() {
     []
   );
 
-  // Setup P2P Room-Code Lobby transport
+  // Setup local same-browser BroadcastChannel lobby fallback
   useEffect(() => {
     const client = new RoomLobbyClient(
       (nextRoom) => setRoom(nextRoom),
@@ -588,6 +654,39 @@ export default function App() {
     return () => {
       client.dispose();
       lobbyClientRef.current = null;
+    };
+  }, [startMatch]);
+
+  // Setup real cross-device Firestore + WebRTC P2P multiplayer manager
+  useEffect(() => {
+    const mgr = new OnlineRoomManager(
+      (next) => setOnline(next),
+      (payload) => {
+        const myUid = auth.currentUser?.uid ?? '';
+        const remotes = payload.players
+          .filter((pl) => pl.uid !== myUid)
+          .map((pl) => ({
+            uid: pl.uid,
+            username: pl.username,
+            heroId: pl.heroId,
+            team: pl.team,
+            rp: pl.rp,
+          }));
+        startMatch(heroRef.current, {
+          mode: payload.mode,
+          teamSize: payload.teamSize,
+          mapTheme: payload.mapTheme,
+          seed: payload.seed,
+          localTeam: payload.localTeam,
+          remotePeers: remotes,
+          onlineMatch: true,
+        });
+      }
+    );
+    onlineRef.current = mgr;
+    return () => {
+      mgr.dispose();
+      onlineRef.current = null;
     };
   }, [startMatch]);
 
@@ -688,21 +787,41 @@ export default function App() {
           const inputs: Record<string, PlayerInput> = {};
           const cam1 = renderer.getCamera(1);
 
+          let localPrimaryHeld = false;
+          const p1Fighter = sim.fighters.find((f) => f.id === sim.playerId);
+          if (p1Fighter && p1Fighter.alive && p1Fighter.isPlayer) {
+            const p1In = inputMgr.sampleP1(
+              cam1.x,
+              cam1.y,
+              cam1.zoom,
+              sim.splitScreen ? width / 2 : width,
+              height,
+              p1Fighter.x,
+              p1Fighter.y,
+              sim.splitScreen
+            );
+            inputs[p1Fighter.id] = p1In;
+            localPrimaryHeld = p1In.primaryHeld;
+            if (sim.onlineMatch && onlineRef.current) {
+              if (p1In.signaturePressed) onlineRef.current.recordLocalAbilityPulse('sig');
+              if (p1In.ultPressed) onlineRef.current.recordLocalAbilityPulse('ult');
+              if (p1In.dashPressed) onlineRef.current.recordLocalAbilityPulse('dash');
+            }
+          }
+
+          const remoteInputs =
+            sim.onlineMatch && onlineRef.current
+              ? onlineRef.current.syncGameTick(sim, localPrimaryHeld, FIXED_DT)
+              : {};
+
           for (const f of sim.fighters) {
-            if (!f.alive) continue;
-            if (f.id === sim.playerId && f.isPlayer) {
-              inputs[f.id] = inputMgr.sampleP1(
-                cam1.x,
-                cam1.y,
-                cam1.zoom,
-                sim.splitScreen ? width / 2 : width,
-                height,
-                f.x,
-                f.y,
-                sim.splitScreen
-              );
-            } else if (f.id === sim.player2Id && f.isPlayer) {
+            if (!f.alive || f.id === sim.playerId) continue;
+            if (f.id === sim.player2Id && f.isPlayer) {
               inputs[f.id] = inputMgr.sampleP2(f.x, f.y, f.facing);
+            } else if (f.isRemote) {
+              if (remoteInputs[f.id]) {
+                inputs[f.id] = remoteInputs[f.id];
+              }
             } else {
               inputs[f.id] = computeBotInput(sim, f, FIXED_DT);
             }
@@ -796,6 +915,7 @@ export default function App() {
           splitScreen={splitScreen}
           muted={muted}
           room={room}
+          online={online}
           profile={profile}
           friends={friends}
           matches={matches}
@@ -831,27 +951,62 @@ export default function App() {
           }}
           onToggleSplitScreen={() => setSplitScreen((prev) => !prev)}
           onToggleMute={handleToggleMute}
-          onHostRoom={() =>
-            lobbyClientRef.current?.hostRoom(
-              profileRef.current.username,
-              selectedHero,
-              selectedMode,
-              selectedMap,
-              teamSize,
-              profileRef.current.rp,
-              profileRef.current.tag
-            )
-          }
-          onJoinRoom={(code) =>
-            lobbyClientRef.current?.joinRoom(
-              code,
-              profileRef.current.username,
-              selectedHero,
-              profileRef.current.rp,
-              profileRef.current.tag
-            )
-          }
-          onLeaveRoom={() => lobbyClientRef.current?.leaveRoom()}
+          onHostRoom={() => {
+            const p = profileRef.current;
+            if (onlineRef.current?.isSignedInVerified()) {
+              const roomMode = selectedMode === 'ffa' ? 'tdm' : selectedMode;
+              if (selectedMode === 'ffa') setSelectedMode('tdm');
+              void onlineRef.current.createRoom({
+                username: p.username,
+                tag: p.tag,
+                heroId: selectedHero,
+                mode: roomMode,
+                teamSize,
+                mapTheme: selectedMap,
+                rp: p.rp,
+              });
+            } else {
+              lobbyClientRef.current?.hostRoom(
+                p.username,
+                selectedHero,
+                selectedMode,
+                selectedMap,
+                teamSize,
+                p.rp,
+                p.tag
+              );
+            }
+          }}
+          onJoinRoom={(code) => {
+            const p = profileRef.current;
+            if (onlineRef.current?.isSignedInVerified()) {
+              void onlineRef.current.joinRoom({
+                rawCode: code,
+                username: p.username,
+                tag: p.tag,
+                heroId: selectedHero,
+                rp: p.rp,
+              });
+            } else {
+              lobbyClientRef.current?.joinRoom(
+                code,
+                p.username,
+                selectedHero,
+                p.rp,
+                p.tag
+              );
+            }
+          }}
+          onLeaveRoom={() => {
+            if (onlineRef.current?.getSessionState().active) {
+              void onlineRef.current.leaveRoom();
+            } else {
+              lobbyClientRef.current?.leaveRoom();
+            }
+          }}
+          onSwitchRoomTeam={() => void onlineRef.current?.switchMyTeam()}
+          onToggleRoomReady={() => void onlineRef.current?.toggleMyReady()}
+          onStartOnlineMatch={() => void onlineRef.current?.startMatchAsHost()}
           onStartMatchmaking={() =>
             lobbyClientRef.current?.startMatchmaking(
               profileRef.current.username,
@@ -883,6 +1038,14 @@ export default function App() {
             hud={hud}
             muted={muted}
             showTouch={showTouch}
+            onlineRoomCode={online.active && online.room ? online.room.roomCode : undefined}
+            onlineConnLabel={
+              online.connectionMode === 'p2p'
+                ? 'P2P'
+                : online.connectionMode === 'relay'
+                  ? 'CLOUD'
+                  : 'LIVE'
+            }
             onToggleTouch={() => setShowTouch((prev) => !prev)}
             onToggleMute={handleToggleMute}
             onPause={() => {
@@ -927,6 +1090,7 @@ export default function App() {
           onViewRank={() => openLobby('rank')}
         />
       )}
+      <MobileOrientationGate />
     </main>
   );
 }
