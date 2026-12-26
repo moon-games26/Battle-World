@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isHeroId(v) {
+      return v in ['ironman', 'superman', 'drdoom', 'thor', 'batman', 'spiderman', 'goku', 'vegeta', 'naruto'];
+    }
+
+    function isTierId(v) {
+      return v in ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'master', 'grandmaster', 'mythic'];
+    }
+
+    function isModeId(v) {
+      return v in ['ffa', 'tdm', 'core', 'boss'];
+    }
+
+    function isTeamSize(v) {
+      return v in ['solo', 'duo', 'squad'];
+    }
+
+    function isMapTheme(v) {
+      return v in ['stark_tower', 'hyperbolic_wasteland', 'hidden_leaf'];
+    }
+
+    // --- Validation Blueprints (verbatim bounds from firebase-blueprint.json) ---
+    function isValidProfile(data, pathUid) {
+      return data.keys().hasAll([
+          'uid', 'username', 'usernameLower', 'tag', 'avatarHero', 'title',
+          'bannerColor', 'rp', 'peakRp', 'tier', 'wins', 'matches', 'kills',
+          'deaths', 'damageDealt', 'winStreak', 'bestStreak', 'favoriteHero',
+          'season', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'usernameLower', 'tag', 'avatarHero', 'title',
+          'bannerColor', 'rp', 'peakRp', 'tier', 'wins', 'matches', 'kills',
+          'deaths', 'damageDealt', 'winStreak', 'bestStreak', 'favoriteHero',
+          'season', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == pathUid && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 16
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 16
+        && data.usernameLower.matches('^[a-z0-9_\\-]+$')
+        && data.usernameLower == data.username.lower()
+        && data.tag is string && data.tag.size() == 4 && data.tag.matches('^[0-9]{4}$')
+        && isHeroId(data.avatarHero)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 28
+        && data.bannerColor is string && data.bannerColor.size() == 7
+        && data.bannerColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.rp is int && data.rp >= 0 && data.rp <= 999999
+        && data.peakRp is int && data.peakRp >= data.rp && data.peakRp <= 999999
+        && isTierId(data.tier)
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.matches is int && data.matches >= data.wins && data.matches <= 200000
+        && data.kills is int && data.kills >= 0 && data.kills <= 5000000
+        && data.deaths is int && data.deaths >= 0 && data.deaths <= 5000000
+        && data.damageDealt is int && data.damageDealt >= 0 && data.damageDealt <= 500000000
+        && data.winStreak is int && data.winStreak >= 0 && data.winStreak <= 10000
+        && data.bestStreak is int && data.bestStreak >= data.winStreak && data.bestStreak <= 10000
+        && isHeroId(data.favoriteHero)
+        && data.season is int && data.season >= 1 && data.season <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameReservation(data, handle) {
+      return data.keys().hasAll(['uid', 'username', 'tag', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'tag', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 16
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.username.lower() == handle
+        && data.tag is string && data.tag.size() == 4 && data.tag.matches('^[0-9]{4}$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendEntry(data, ownerUid, friendId) {
+      return data.keys().hasAll([
+          'ownerUid', 'friendUid', 'username', 'tag', 'avatarHero',
+          'rp', 'tier', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'friendUid', 'username', 'tag', 'avatarHero',
+          'rp', 'tier', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid == ownerUid
+        && data.friendUid is string && data.friendUid == friendId && isValidId(data.friendUid)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 16
+        && data.username.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.tag is string && data.tag.size() == 4 && data.tag.matches('^[0-9]{4}$')
+        && isHeroId(data.avatarHero)
+        && data.rp is int && data.rp >= 0 && data.rp <= 999999
+        && isTierId(data.tier)
+        && data.status in ['accepted', 'pending_out', 'pending_in']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, ownerUid) {
+      return data.keys().hasAll([
+          'ownerUid', 'mode', 'teamSize', 'mapTheme', 'heroId', 'outcome',
+          'kills', 'deaths', 'damageDealt', 'placement', 'rpDelta',
+          'rpAfter', 'tierAfter', 'lobbyRankLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'mode', 'teamSize', 'mapTheme', 'heroId', 'outcome',
+          'kills', 'deaths', 'damageDealt', 'placement', 'rpDelta',
+          'rpAfter', 'tierAfter', 'lobbyRankLabel', 'createdAt'
+        ])
+        && data.ownerUid is string && data.ownerUid == ownerUid && data.ownerUid == request.auth.uid
+        && isModeId(data.mode)
+        && isTeamSize(data.teamSize)
+        && isMapTheme(data.mapTheme)
+        && isHeroId(data.heroId)
+        && data.outcome in ['victory', 'defeat']
+        && data.kills is int && data.kills >= 0 && data.kills <= 200
+        && data.deaths is int && data.deaths >= 0 && data.deaths <= 200
+        && data.damageDealt is int && data.damageDealt >= 0 && data.damageDealt <= 500000
+        && data.placement is int && data.placement >= 1 && data.placement <= 12
+        && data.rpDelta is int && data.rpDelta >= -200 && data.rpDelta <= 400
+        && data.rpAfter is int && data.rpAfter >= 0 && data.rpAfter <= 999999
+        && isTierId(data.tierAfter)
+        && data.lobbyRankLabel is string && data.lobbyRankLabel.size() >= 2 && data.lobbyRankLabel.size() <= 24
+        && data.createdAt is timestamp;
+    }
+
+    // --- Public Game Profiles (NO PII / NO email) ---
+    match /profiles/{userId} {
+      // Signed-in players may read public game profiles for friend lookup & global leaderboard
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.season == 1;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Customize profile identity
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'username', 'usernameLower', 'avatarHero', 'title', 'bannerColor', 'updatedAt'
+          ]) ||
+          // Action: Record completed match rank & career stats
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'rp', 'peakRp', 'tier', 'wins', 'matches', 'kills', 'deaths',
+            'damageDealt', 'winStreak', 'bestStreak', 'favoriteHero', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // --- Friend List Subcollection (Master Gate: owner controls their roster) ---
+      match /friends/{friendId} {
+        allow get: if isValidId(userId) && isValidId(friendId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerUid == request.auth.uid;
+
+        // Owner can add/sync friends OR another verified player can send a pending_in request
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(friendId)
+          && exists(/databases/$(database)/documents/profiles/$(userId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isValidFriendEntry(incoming(), userId, friendId)
+          && (
+            (isOwner(userId) && incoming().status in ['accepted', 'pending_out', 'pending_in']) ||
+            (friendId == request.auth.uid && userId != request.auth.uid && incoming().status == 'pending_in')
+          );
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(friendId)
+          && isOwner(userId)
+          && isValidFriendEntry(incoming(), userId, friendId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().friendUid == existing().friendUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'tag', 'avatarHero', 'rp', 'tier', 'updatedAt'])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(friendId) && isOwner(userId);
+      }
+
+      // --- Match History Subcollection (strictly owner-private & immutable) ---
+      match /matches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(matchId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/profiles/$(userId))
+          && isValidMatchRecord(incoming(), userId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(matchId) && isOwner(userId);
+      }
+    }
+
+    // --- Unique Username Reservations ---
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn()
+        && usernameLower is string
+        && usernameLower.size() >= 3
+        && usernameLower.size() <= 16
+        && usernameLower.matches('^[a-z0-9_\\-]+$');
+      allow list: if false;
+
+      allow create: if isVerified()
+        && usernameLower is string
+        && usernameLower.size() >= 3
+        && usernameLower.size() <= 16
+        && usernameLower.matches('^[a-z0-9_\\-]+$')
+        && isValidUsernameReservation(incoming(), usernameLower)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isVerified()
+        && usernameLower is string
+        && usernameLower.size() >= 3
+        && usernameLower.size() <= 16
+        && existing().uid == request.auth.uid;
+    }
+  }
+}

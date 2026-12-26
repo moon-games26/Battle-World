@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Pixelify Sans", ui-monospace, monospace;
+    -webkit-font-smoothing: none;
+    image-rendering: pixelated;
+  }
+
+  canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+}
+
+.font-display {
+  font-family: "Pixelify Sans", ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+
+.font-mono-num {
+  font-family: "Silkscreen", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.comic-shadow {
+  box-shadow: 4px 4px 0 #0c0b16;
+}
+
+.comic-shadow-sm {
+  box-shadow: 2px 2px 0 #0c0b16;
+}
+
+.comic-shadow-lg {
+  box-shadow: 6px 6px 0 #0c0b16;
+}
+
+.comic-text-stroke {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #0c0b16;
+  text-shadow: 3px 3px 0 #0c0b16;
+}
+
+.comic-text-stroke-sm {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px #0c0b16;
+  text-shadow: 2px 2px 0 #0c0b16;
+}
+
+.pixel-panel {
+  border-radius: 2px;
+  box-shadow:
+    4px 4px 0 #0c0b16,
+    inset 2px 2px 0 rgba(255, 255, 255, 0.14),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.42);
+}
+
+.roster-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.roster-scroll::-webkit-scrollbar-track {
+  background: #0c0b16;
+}
+.roster-scroll::-webkit-scrollbar-thumb {
+  background: #facc15;
+  border: 2px solid #0c0b16;
+}
+
+.comic-skew {
+  transform: skewX(0deg);
+}
+
+.comic-unskew {
+  transform: skewX(0deg);
+}

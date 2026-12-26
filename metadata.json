@@ -1,0 +1,6 @@
+{
+  "name": "Verse Brawl",
+  "description": "High-craft pixel-art 2D side-scrolling arena shooter featuring 9 crossover superheroes and anime fighters, flight combat, 4 modes, 3 interactive maps, local split-screen, and smart AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

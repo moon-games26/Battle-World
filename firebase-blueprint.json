@@ -1,0 +1,314 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public battle-royale game profile (strictly NO email/PII). Keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "avatarHero": {
+          "type": "string",
+          "enum": ["ironman", "superman", "drdoom", "thor", "batman", "spiderman", "goku", "vegeta", "naruto"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 28
+        },
+        "bannerColor": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "rp": {
+          "type": "number"
+        },
+        "peakRp": {
+          "type": "number"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["bronze", "silver", "gold", "platinum", "diamond", "master", "grandmaster", "mythic"]
+        },
+        "wins": {
+          "type": "number"
+        },
+        "matches": {
+          "type": "number"
+        },
+        "kills": {
+          "type": "number"
+        },
+        "deaths": {
+          "type": "number"
+        },
+        "damageDealt": {
+          "type": "number"
+        },
+        "winStreak": {
+          "type": "number"
+        },
+        "bestStreak": {
+          "type": "number"
+        },
+        "favoriteHero": {
+          "type": "string",
+          "enum": ["ironman", "superman", "drdoom", "thor", "batman", "spiderman", "goku", "vegeta", "naruto"]
+        },
+        "season": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameLower",
+        "tag",
+        "avatarHero",
+        "title",
+        "bannerColor",
+        "rp",
+        "peakRp",
+        "tier",
+        "wins",
+        "matches",
+        "kills",
+        "deaths",
+        "damageDealt",
+        "winStreak",
+        "bestStreak",
+        "favoriteHero",
+        "season",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Maps a unique lowercase username handle to its owning Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "tag", "createdAt"]
+    },
+    "FriendEntry": {
+      "title": "FriendEntry",
+      "description": "Friend relationship record stored inside a player's friends subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "avatarHero": {
+          "type": "string",
+          "enum": ["ironman", "superman", "drdoom", "thor", "batman", "spiderman", "goku", "vegeta", "naruto"]
+        },
+        "rp": {
+          "type": "number"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["bronze", "silver", "gold", "platinum", "diamond", "master", "grandmaster", "mythic"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["accepted", "pending_out", "pending_in"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "friendUid",
+        "username",
+        "tag",
+        "avatarHero",
+        "rp",
+        "tier",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Compact historical record of a completed ranked or unranked match.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ffa", "tdm", "core", "boss"]
+        },
+        "teamSize": {
+          "type": "string",
+          "enum": ["solo", "duo", "squad"]
+        },
+        "mapTheme": {
+          "type": "string",
+          "enum": ["stark_tower", "hyperbolic_wasteland", "hidden_leaf"]
+        },
+        "heroId": {
+          "type": "string",
+          "enum": ["ironman", "superman", "drdoom", "thor", "batman", "spiderman", "goku", "vegeta", "naruto"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["victory", "defeat"]
+        },
+        "kills": {
+          "type": "number"
+        },
+        "deaths": {
+          "type": "number"
+        },
+        "damageDealt": {
+          "type": "number"
+        },
+        "placement": {
+          "type": "number"
+        },
+        "rpDelta": {
+          "type": "number"
+        },
+        "rpAfter": {
+          "type": "number"
+        },
+        "tierAfter": {
+          "type": "string",
+          "enum": ["bronze", "silver", "gold", "platinum", "diamond", "master", "grandmaster", "mythic"]
+        },
+        "lobbyRankLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "mode",
+        "teamSize",
+        "mapTheme",
+        "heroId",
+        "outcome",
+        "kills",
+        "deaths",
+        "damageDealt",
+        "placement",
+        "rpDelta",
+        "rpAfter",
+        "tierAfter",
+        "lobbyRankLabel",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public player game profiles powering rank display, friend lookups, and global leaderboard."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Unique lowercase username reservation docs mapping handles to owning UIDs."
+    },
+    "/profiles/{userId}/friends/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendEntry" },
+      "description": "Friend roster and pending friend requests owned by a player."
+    },
+    "/profiles/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Recent match history records owned by a player (bounded queries)."
+    }
+  }
+}
