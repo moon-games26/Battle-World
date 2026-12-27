@@ -52,14 +52,14 @@ export function RankPanel({
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-3 max-w-[1360px] w-full mx-auto overflow-y-auto roster-scroll pb-4">
       {/* Season Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#0b1120]/94 border-[3px] border-[#0c0b16] comic-shadow-sm rounded-xl shrink-0">
-        <div className="flex items-center gap-2.5">
-          <Trophy className="w-5 h-5 text-[#facc15] shrink-0" />
-          <div>
-            <div className="font-display font-bold uppercase text-base sm:text-lg text-[#facc15] leading-none">
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 bg-[#0b1120]/94 border-[3px] border-[#0c0b16] comic-shadow-sm rounded-xl shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-[#facc15] shrink-0" />
+          <div className="min-w-0">
+            <div className="font-display font-bold uppercase text-sm sm:text-lg text-[#facc15] leading-none truncate">
               {CURRENT_SEASON_NAME}
             </div>
-            <div className="text-[10px] text-slate-300 mt-0.5">
+            <div className="hidden sm:block [@media(max-height:480px)]:hidden text-[10px] text-slate-300 mt-0.5 truncate">
               Bots &amp; online matchmaking scale automatically with your Rank RP
             </div>
           </div>

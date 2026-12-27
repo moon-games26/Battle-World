@@ -9,7 +9,7 @@ import {
 } from './components/MobileOrientationGate';
 import { PauseModal, ResultModal } from './components/StatusModal';
 import { TouchControls } from './components/TouchControls';
-import { auth, signInWithGoogle, signOutAccount } from './firebase';
+import { auth, signInAsGuest, signInWithGoogle, signOutAccount } from './firebase';
 import { computeBotInput } from './game/ai';
 import { MAP_THEME_IDS } from './game/arena';
 import { GameAudio } from './game/audio';
@@ -154,6 +154,8 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [guestOnlineReady, setGuestOnlineReady] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [room, setRoom] = useState<RoomState>(() => {
     const initial = loadLocalProfile();
@@ -306,12 +308,23 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (!user) {
+        setGuestOnlineReady(false);
         const local = { ...loadLocalProfile(), isCloudSynced: false };
         setProfile(local);
         setFriends(loadLocalFriends());
         setMatches(loadLocalMatches());
         return;
       }
+      if (user.isAnonymous) {
+        // Guest online account (like Among Us): enables real cross-device rooms without touching permanent profiles
+        setGuestOnlineReady(true);
+        setAuthError('');
+        const local = { ...profileRef.current, isCloudSynced: false };
+        setProfile(local);
+        return;
+      }
+      setGuestOnlineReady(false);
+      setAuthError('');
       setAuthBusy(true);
       try {
         const synced = await syncOrCreateCloudProfile(
@@ -341,10 +354,45 @@ export default function App() {
 
   const handleSignIn = useCallback(async () => {
     setAuthBusy(true);
+    setAuthError('');
     try {
       await signInWithGoogle();
     } catch (err) {
       console.error('Google Sign-In failed:', err);
+      setAuthError('Google Sign-In was cancelled or blocked. Try Play as Guest instead!');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handlePlayAsGuest = useCallback(async (nickname: string) => {
+    const cleaned = nickname.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16);
+    const finalName = cleaned.length >= 3 ? cleaned : `Guest${Math.floor(100 + Math.random() * 899)}`;
+    const updated: PlayerProfile = {
+      ...profileRef.current,
+      username: finalName,
+      usernameLower: finalName.toLowerCase(),
+      isCloudSynced: false,
+    };
+    profileRef.current = updated;
+    saveLocalProfile(updated);
+    setProfile(updated);
+
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      await signInAsGuest();
+      setGuestOnlineReady(true);
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+        setAuthError(
+          'Guest login is not turned on yet. Enable Anonymous Sign-In in Firebase Console → Authentication → Sign-in method.'
+        );
+      } else {
+        setAuthError('Could not start guest session right now. Please try again.');
+      }
+      console.error('Guest sign-in failed:', err);
     } finally {
       setAuthBusy(false);
     }
@@ -480,7 +528,7 @@ export default function App() {
 
   const handleInviteFriend = useCallback((_friend: FriendRecord) => {
     const p = profileRef.current;
-    if (onlineRef.current?.isSignedInVerified()) {
+    if (onlineRef.current?.isSignedInForRooms()) {
       void onlineRef.current.createRoom({
         username: p.username,
         tag: p.tag,
@@ -657,7 +705,7 @@ export default function App() {
     };
   }, [startMatch]);
 
-  // Setup real cross-device Firestore + WebRTC P2P multiplayer manager
+  // Setup real cross-device PostgreSQL + WebRTC P2P multiplayer manager
   useEffect(() => {
     const mgr = new OnlineRoomManager(
       (next) => setOnline(next),
@@ -922,6 +970,8 @@ export default function App() {
           leaderboard={leaderboard}
           leaderboardLoading={leaderboardLoading}
           authBusy={authBusy}
+          guestOnlineReady={guestOnlineReady}
+          authError={authError}
           onChangeTab={(next) => {
             audioRef.current.unlock();
             audioRef.current.play('ui_click');
@@ -953,7 +1003,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onHostRoom={() => {
             const p = profileRef.current;
-            if (onlineRef.current?.isSignedInVerified()) {
+            if (onlineRef.current?.isSignedInForRooms()) {
               const roomMode = selectedMode === 'ffa' ? 'tdm' : selectedMode;
               if (selectedMode === 'ffa') setSelectedMode('tdm');
               void onlineRef.current.createRoom({
@@ -966,20 +1016,12 @@ export default function App() {
                 rp: p.rp,
               });
             } else {
-              lobbyClientRef.current?.hostRoom(
-                p.username,
-                selectedHero,
-                selectedMode,
-                selectedMap,
-                teamSize,
-                p.rp,
-                p.tag
-              );
+              setAuthError('Tap "Play as Guest" above or sign in with Google to host a cross-device room!');
             }
           }}
           onJoinRoom={(code) => {
             const p = profileRef.current;
-            if (onlineRef.current?.isSignedInVerified()) {
+            if (onlineRef.current?.isSignedInForRooms()) {
               void onlineRef.current.joinRoom({
                 rawCode: code,
                 username: p.username,
@@ -988,13 +1030,7 @@ export default function App() {
                 rp: p.rp,
               });
             } else {
-              lobbyClientRef.current?.joinRoom(
-                code,
-                p.username,
-                selectedHero,
-                p.rp,
-                p.tag
-              );
+              setAuthError('Tap "Play as Guest" above or sign in with Google to join a friend’s room!');
             }
           }}
           onLeaveRoom={() => {
@@ -1022,6 +1058,7 @@ export default function App() {
           onLaunchMatchNow={() => lobbyClientRef.current?.launchMatchNow()}
           onPlay={handleLaunchFromLobby}
           onSignIn={() => void handleSignIn()}
+          onPlayAsGuest={(nickname) => void handlePlayAsGuest(nickname)}
           onSignOut={() => void handleSignOut()}
           onSaveIdentity={handleSaveIdentity}
           onSearchAndAddFriend={handleSearchAndAddFriend}

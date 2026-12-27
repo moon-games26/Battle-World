@@ -348,14 +348,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidRoomCode(roomCode);
       allow list: if false;
 
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidRoomCode(roomCode)
         && incoming().hostUid == request.auth.uid
         && isValidOnlineRoom(incoming(), roomCode)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidRoomCode(roomCode)
         && isValidOnlineRoom(incoming(), roomCode)
         && incoming().roomCode == existing().roomCode
@@ -370,7 +370,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
         );
 
-      allow delete: if isVerified()
+      allow delete: if isSignedIn()
         && isValidRoomCode(roomCode)
         && existing().hostUid == request.auth.uid;
 
@@ -379,7 +379,7 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(playerUid);
         allow list: if isSignedIn() && isValidRoomCode(roomCode);
 
-        allow create: if isVerified()
+        allow create: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(playerUid)
           && isOwner(playerUid)
@@ -387,7 +387,7 @@ service cloud.firestore {
           && isValidRoomPlayer(incoming(), playerUid)
           && incoming().updatedAt == request.time;
 
-        allow update: if isVerified()
+        allow update: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(playerUid)
           && isOwner(playerUid)
@@ -395,7 +395,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time;
 
-        allow delete: if isVerified()
+        allow delete: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(playerUid)
           && (
@@ -406,15 +406,15 @@ service cloud.firestore {
 
       // Recipient-scoped WebRTC SDP/ICE signaling channel
       match /signals/{signalId} {
-        allow get: if isVerified()
+        allow get: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(signalId)
           && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
-        allow list: if isVerified()
+        allow list: if isSignedIn()
           && isValidRoomCode(roomCode)
           && resource.data.toUid == request.auth.uid;
 
-        allow create: if isVerified()
+        allow create: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(signalId)
           && exists(/databases/$(database)/documents/rooms/$(roomCode))
@@ -422,7 +422,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time;
 
         allow update: if false;
-        allow delete: if isVerified()
+        allow delete: if isSignedIn()
           && isValidRoomCode(roomCode)
           && isValidId(signalId)
           && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);

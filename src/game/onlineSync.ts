@@ -1,21 +1,5 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { getHero } from './heroes';
-import { generateRoomCode, getTargetPlayerCount, normalizeRoomCode } from './multiplayer';
+import { auth, authFetch } from '../firebase';
+import { getTargetPlayerCount, normalizeRoomCode } from './multiplayer';
 import type {
   AnimPose,
   GameModeId,
@@ -101,6 +85,14 @@ interface NetMotionPacket {
   ts: number;
 }
 
+interface RtcSignalRecord {
+  id: number;
+  fromUid: string;
+  toUid: string;
+  kind: 'offer' | 'answer' | 'ice';
+  payload: string;
+}
+
 interface RemoteTrack {
   target: NetMotionPacket;
   lastSigSeq: number;
@@ -136,15 +128,14 @@ function clampInt(v: number, min: number, max: number): number {
   return Math.round(clampNum(v, min, max));
 }
 
-function sanitizeUsername(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16);
-  if (cleaned.length >= 3) return cleaned;
-  return `Hero${Math.floor(100 + Math.random() * 899)}`;
-}
-
-function sanitizeTag(raw: string): string {
-  const cleaned = raw.replace(/[^0-9]/g, '').slice(0, 4);
-  return cleaned.length === 4 ? cleaned : '1001';
+async function readApiError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: string };
+    if (typeof data?.error === 'string' && data.error.trim()) return data.error;
+  } catch {
+    // Ignore non-JSON bodies
+  }
+  return fallback;
 }
 
 export function getMultiplayerFormatLabel(teamSize: TeamSize): string {
@@ -153,15 +144,19 @@ export function getMultiplayerFormatLabel(teamSize: TeamSize): string {
   return 'Squad v Squad';
 }
 
+export function getMultiplayerFormatShort(teamSize: TeamSize): string {
+  return getMultiplayerFormatLabel(teamSize);
+}
+
 export function getMultiplayerMaxPlayers(mode: GameModeId, teamSize: TeamSize): number {
   return Math.max(2, Math.min(6, getTargetPlayerCount(mode, teamSize)));
 }
 
 /**
  * Real cross-device multiplayer coordinator:
- * - Firestore `/rooms/{roomCode}` coordinates room lifecycle, team slots, ready state, and match launch.
- * - WebRTC DataChannels (signaled via `/rooms/{roomCode}/signals`) deliver 20Hz live combat state with 0 Firestore writes!
- * - Automatic throttled (~2.5Hz) Firestore relay fallback ensures friends behind strict mobile NATs can still play together.
+ * - Express + Cloud SQL PostgreSQL `/api/rooms/*` coordinates room lifecycle, team slots, ready state, and match launch.
+ * - WebRTC DataChannels (signaled via `/api/rooms/:code/signals`) deliver 20Hz live combat state with 0 database writes!
+ * - Automatic throttled (~2.5Hz) REST relay fallback ensures friends behind strict mobile NATs can still play together.
  */
 export class OnlineRoomManager {
   private roomCode = '';
@@ -171,8 +166,10 @@ export class OnlineRoomManager {
   private peers = new Map<string, RTCPeerConnection>();
   private channels = new Map<string, RTCDataChannel>();
   private remoteTracks = new Map<string, RemoteTrack>();
-  private processedSignalIds = new Set<string>();
-  private unsubs: Unsubscribe[] = [];
+  private processedSignalIds = new Set<number>();
+  private lastSignalId = 0;
+  private pollTimer: number | null = null;
+  private pollInFlight = false;
   private lastGameLaunchSeed = -1;
 
   private lastP2pSendMs = 0;
@@ -215,8 +212,16 @@ export class OnlineRoomManager {
     return auth.currentUser?.uid ?? '';
   }
 
+  isSignedInForRooms(): boolean {
+    return Boolean(auth.currentUser);
+  }
+
   isSignedInVerified(): boolean {
     return Boolean(auth.currentUser && auth.currentUser.emailVerified);
+  }
+
+  isGuestSession(): boolean {
+    return Boolean(auth.currentUser && auth.currentUser.isAnonymous);
   }
 
   getSessionState(): OnlineSessionState {
@@ -252,48 +257,6 @@ export class OnlineRoomManager {
     this.onState(this.getSessionState());
   }
 
-  private buildInitialPlayerDoc(params: {
-    uid: string;
-    username: string;
-    tag: string;
-    heroId: HeroId;
-    team: TeamId;
-    rp: number;
-    ready: boolean;
-    isHost: boolean;
-  }): OnlineRoomPlayer & { updatedAt: ReturnType<typeof serverTimestamp> } {
-    const hero = getHero(params.heroId);
-    const maxHp = Math.max(10, Math.round(hero.stats.hp));
-    return {
-      uid: params.uid,
-      username: sanitizeUsername(params.username),
-      tag: sanitizeTag(params.tag),
-      heroId: params.heroId,
-      team: params.team,
-      rp: clampInt(params.rp, 0, 999999),
-      ready: params.ready,
-      isHost: params.isHost,
-      x: params.team === 2 ? 1900 : 280,
-      y: 620,
-      vx: 0,
-      vy: 0,
-      aimAngle: params.team === 2 ? Math.PI : 0,
-      facing: params.team === 2 ? -1 : 1,
-      hp: maxHp,
-      maxHp,
-      shieldHp: 0,
-      alive: true,
-      pose: 'idle',
-      kills: 0,
-      deaths: 0,
-      primaryHeld: false,
-      sigSeq: 0,
-      ultSeq: 0,
-      dashSeq: 0,
-      updatedAt: serverTimestamp(),
-    };
-  }
-
   async createRoom(params: {
     username: string;
     tag: string;
@@ -303,67 +266,45 @@ export class OnlineRoomManager {
     mapTheme: MapThemeId;
     rp: number;
   }): Promise<boolean> {
-    if (!this.isSignedInVerified()) {
-      this.error = 'Sign in with Google first to play cross-device online rooms with friends.';
+    if (!this.isSignedInForRooms()) {
+      this.error = 'Tap "Play as Guest" or sign in with Google to host an online room.';
       this.emit();
       return false;
     }
 
     await this.leaveRoom();
     this.error = '';
-    const uid = this.getMyUid();
-    const roomCode = generateRoomCode();
-    const maxPlayers = getMultiplayerMaxPlayers(params.mode, params.teamSize);
-
-    const roomPath = `rooms/${roomCode}`;
-    const playerPath = `rooms/${roomCode}/players/${uid}`;
-    const roomPayload = {
-      roomCode,
-      hostUid: uid,
-      mode: params.mode,
-      teamSize: params.teamSize,
-      mapTheme: params.mapTheme,
-      status: 'waiting' as const,
-      seed: Math.floor(Math.random() * 900000) + 1000,
-      maxPlayers,
-      playerCount: 1,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
 
     try {
-      await setDoc(doc(db, roomPath), roomPayload);
-    } catch (e) {
+      const res = await authFetch('/api/rooms', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) {
+        this.error = await readApiError(res, 'Could not create online room.');
+        this.emit();
+        return false;
+      }
+      const data = (await res.json()) as {
+        room: OnlineRoomDoc;
+        players: OnlineRoomPlayer[];
+      };
+
+      this.roomCode = data.room.roomCode;
+      this.roomDoc = data.room;
+      this.isHost = true;
+      this.lastGameLaunchSeed = -1;
+      this.playersMap.clear();
+      for (const p of data.players) this.playersMap.set(p.uid, p);
+      this.statusText = `Room ${this.roomCode} live — share this code with friends on any phone or PC.`;
+      this.schedulePoll();
+      this.emit();
+      return true;
+    } catch {
       this.error = 'Could not create online room. Please check your connection and try again.';
       this.emit();
-      handleFirestoreError(e, OperationType.CREATE, roomPath);
+      return false;
     }
-
-    try {
-      const playerDoc = this.buildInitialPlayerDoc({
-        uid,
-        username: params.username,
-        tag: params.tag,
-        heroId: params.heroId,
-        team: 1,
-        rp: params.rp,
-        ready: true,
-        isHost: true,
-      });
-      await setDoc(doc(db, playerPath), playerDoc);
-    } catch (e) {
-      this.error = 'Room created, but failed to register your slot.';
-      this.emit();
-      handleFirestoreError(e, OperationType.CREATE, playerPath);
-    }
-
-    this.roomCode = roomCode;
-    this.isHost = true;
-    this.lastGameLaunchSeed = -1;
-    this.statusText = `Room ${roomCode} live — share this code with friends on any phone or PC.`;
-    this.subscribeToRoom(roomCode, uid);
-    this.emit();
-    return true;
   }
 
   async joinRoom(params: {
@@ -373,8 +314,8 @@ export class OnlineRoomManager {
     heroId: HeroId;
     rp: number;
   }): Promise<boolean> {
-    if (!this.isSignedInVerified()) {
-      this.error = 'Sign in with Google first to join a friend’s online room.';
+    if (!this.isSignedInForRooms()) {
+      this.error = 'Tap "Play as Guest" or sign in with Google to join a friend’s room.';
       this.emit();
       return false;
     }
@@ -388,80 +329,47 @@ export class OnlineRoomManager {
 
     await this.leaveRoom();
     this.error = '';
-    const uid = this.getMyUid();
-    const roomPath = `rooms/${code}`;
 
-    let snap;
     try {
-      snap = await getDoc(doc(db, roomPath));
-    } catch (e) {
-      this.error = 'Could not reach room server.';
-      this.emit();
-      handleFirestoreError(e, OperationType.GET, roomPath);
-    }
-
-    if (!snap || !snap.exists()) {
-      this.error = `Room "${code}" was not found. Double-check the code with your host.`;
-      this.emit();
-      return false;
-    }
-
-    const data = snap.data() as OnlineRoomDoc;
-    if (data.status === 'finished') {
-      this.error = `Room ${code} has already ended.`;
-      this.emit();
-      return false;
-    }
-
-    // Read current players to auto-assign balanced team (Red first in 1v1/2v2/3v3!)
-    const playersSnap = await getDocs(query(collection(db, `rooms/${code}/players`), limit(6)));
-    const existingPlayers = playersSnap.docs.map((d) => d.data() as OnlineRoomPlayer);
-    const alreadyIn = existingPlayers.find((p) => p.uid === uid);
-
-    if (!alreadyIn && existingPlayers.length >= Math.min(6, data.maxPlayers || 6)) {
-      this.error = `Room ${code} is full (${existingPlayers.length}/${data.maxPlayers}).`;
-      this.emit();
-      return false;
-    }
-
-    const blueCount = existingPlayers.filter((p) => p.team === 1 && p.uid !== uid).length;
-    const redCount = existingPlayers.filter((p) => p.team === 2 && p.uid !== uid).length;
-    const usesTeams = data.mode === 'tdm' || data.mode === 'boss' || data.teamSize !== 'solo';
-    const assignedTeam: TeamId =
-      alreadyIn?.team ??
-      (data.mode === 'boss' ? 1 : usesTeams ? (redCount <= blueCount ? 2 : 1) : 0);
-
-    const playerPath = `rooms/${code}/players/${uid}`;
-    try {
-      const playerDoc = this.buildInitialPlayerDoc({
-        uid,
-        username: params.username,
-        tag: params.tag,
-        heroId: params.heroId,
-        team: assignedTeam,
-        rp: params.rp,
-        ready: true,
-        isHost: data.hostUid === uid,
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
+        method: 'POST',
+        body: JSON.stringify({
+          username: params.username,
+          tag: params.tag,
+          heroId: params.heroId,
+          rp: params.rp,
+        }),
       });
-      await setDoc(doc(db, playerPath), playerDoc);
-      const nextCount = clampInt(existingPlayers.length + (alreadyIn ? 0 : 1), 1, 6);
-      await updateDoc(doc(db, roomPath), {
-        playerCount: nextCount,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (e) {
-      this.error = 'Failed to join room. Please retry.';
-      this.emit();
-      handleFirestoreError(e, OperationType.WRITE, playerPath);
-    }
+      if (!res.ok) {
+        this.error = await readApiError(
+          res,
+          `Room "${code}" was not found. Double-check the code with your host.`
+        );
+        this.emit();
+        return false;
+      }
 
-    this.roomCode = code;
-    this.isHost = data.hostUid === uid;
-    this.lastGameLaunchSeed = -1;
-    this.statusText = `Connected to Room ${code}. Establishing P2P link...`;
-    this.subscribeToRoom(code, uid);
-    this.emit();
-    return true;
+      const data = (await res.json()) as {
+        room: OnlineRoomDoc;
+        players: OnlineRoomPlayer[];
+      };
+
+      const uid = this.getMyUid();
+      this.roomCode = data.room.roomCode;
+      this.roomDoc = data.room;
+      this.isHost = data.room.hostUid === uid;
+      this.lastGameLaunchSeed = -1;
+      this.playersMap.clear();
+      this.applyPlayersSnapshot(data.players, uid);
+      this.statusText = `Connected to Room ${this.roomCode}. Establishing P2P link...`;
+      this.schedulePoll();
+      this.emit();
+      return true;
+    } catch {
+      this.error = 'Could not reach room server. Please retry.';
+      this.emit();
+      return false;
+    }
   }
 
   async updateRoomSettings(patch: {
@@ -470,41 +378,35 @@ export class OnlineRoomManager {
     mapTheme?: MapThemeId;
   }): Promise<void> {
     if (!this.roomCode || !this.roomDoc || !this.isHost) return;
-    const mode = patch.mode ?? this.roomDoc.mode;
-    const teamSize = patch.teamSize ?? this.roomDoc.teamSize;
-    const mapTheme = patch.mapTheme ?? this.roomDoc.mapTheme;
-    const maxPlayers = getMultiplayerMaxPlayers(mode, teamSize);
-    const roomPath = `rooms/${this.roomCode}`;
     try {
-      await updateDoc(doc(db, roomPath), {
-        mode,
-        teamSize,
-        mapTheme,
-        maxPlayers,
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
       });
-    } catch (e) {
-      console.warn('Room settings update skipped:', e);
+      if (res.ok) {
+        const data = (await res.json()) as { room: OnlineRoomDoc };
+        this.roomDoc = data.room;
+        this.emit();
+      }
+    } catch {
+      // Non-fatal
     }
   }
 
   async updateMyHero(heroId: HeroId): Promise<void> {
     if (!this.roomCode) return;
-    const uid = this.getMyUid();
-    const me = this.playersMap.get(uid);
-    if (!me) return;
-    const hero = getHero(heroId);
-    const maxHp = Math.max(10, Math.round(hero.stats.hp));
-    const path = `rooms/${this.roomCode}/players/${uid}`;
     try {
-      await updateDoc(doc(db, path), {
-        heroId,
-        hp: maxHp,
-        maxHp,
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}/player`, {
+        method: 'PATCH',
+        body: JSON.stringify({ heroId }),
       });
-    } catch (e) {
-      console.warn('Hero sync skipped:', e);
+      if (res.ok) {
+        const data = (await res.json()) as { player: OnlineRoomPlayer };
+        this.playersMap.set(data.player.uid, data.player);
+        this.emit();
+      }
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -514,14 +416,18 @@ export class OnlineRoomManager {
     const me = this.playersMap.get(uid);
     if (!me) return;
     const nextTeam: TeamId = me.team === 1 ? 2 : 1;
-    const path = `rooms/${this.roomCode}/players/${uid}`;
     try {
-      await updateDoc(doc(db, path), {
-        team: nextTeam,
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}/player`, {
+        method: 'PATCH',
+        body: JSON.stringify({ team: nextTeam }),
       });
-    } catch (e) {
-      console.warn('Team switch skipped:', e);
+      if (res.ok) {
+        const data = (await res.json()) as { player: OnlineRoomPlayer };
+        this.playersMap.set(data.player.uid, data.player);
+        this.emit();
+      }
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -530,45 +436,58 @@ export class OnlineRoomManager {
     const uid = this.getMyUid();
     const me = this.playersMap.get(uid);
     if (!me) return;
-    const path = `rooms/${this.roomCode}/players/${uid}`;
     try {
-      await updateDoc(doc(db, path), {
-        ready: !me.ready,
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}/player`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ready: !me.ready }),
       });
-    } catch (e) {
-      console.warn('Ready toggle skipped:', e);
+      if (res.ok) {
+        const data = (await res.json()) as { player: OnlineRoomPlayer };
+        this.playersMap.set(data.player.uid, data.player);
+        this.emit();
+      }
+    } catch {
+      // Non-fatal
     }
   }
 
   async startMatchAsHost(): Promise<void> {
     if (!this.roomCode || !this.roomDoc || !this.isHost) return;
     const seed = Math.floor(Math.random() * 900000) + 1000;
-    const roomPath = `rooms/${this.roomCode}`;
     try {
-      await updateDoc(doc(db, roomPath), {
-        status: 'playing',
-        seed,
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'playing', seed }),
       });
-    } catch (e) {
+      if (!res.ok) {
+        this.error = await readApiError(res, 'Could not start match.');
+        this.emit();
+        return;
+      }
+      const data = (await res.json()) as { room: OnlineRoomDoc };
+      this.handleRoomUpdate(data.room, this.getMyUid());
+    } catch {
       this.error = 'Could not start match.';
       this.emit();
-      handleFirestoreError(e, OperationType.UPDATE, roomPath);
     }
   }
 
   async returnRoomToLobby(): Promise<void> {
     if (!this.roomCode || !this.isHost) return;
     try {
-      await updateDoc(doc(db, `rooms/${this.roomCode}`), {
-        status: 'waiting',
-        updatedAt: serverTimestamp(),
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'waiting' }),
       });
+      if (res.ok) {
+        const data = (await res.json()) as { room: OnlineRoomDoc };
+        this.roomDoc = data.room;
+      }
     } catch {
       // Room may already be closed
     }
     this.lastGameLaunchSeed = -1;
+    this.emit();
   }
 
   recordLocalAbilityPulse(kind: 'sig' | 'ult' | 'dash'): void {
@@ -579,8 +498,8 @@ export class OnlineRoomManager {
 
   /**
    * Called each frame during an active online match:
-   * - Sends local fighter motion/state at 20Hz over open WebRTC DataChannels (0 Firestore writes!).
-   * - Falls back to throttled ~2.5Hz Firestore relay when WebRTC isn't open (strict NAT/firewall).
+   * - Sends local fighter motion/state at 20Hz over open WebRTC DataChannels (0 DB writes!).
+   * - Falls back to throttled ~2.5Hz server relay when WebRTC isn't open (strict NAT/firewall).
    * - Returns synthesized PlayerInput triggers for remote human friends.
    */
   syncGameTick(state: GameState, primaryHeld: boolean, dt: number): Record<string, PlayerInput> {
@@ -616,7 +535,7 @@ export class OnlineRoomManager {
         ts: now,
       };
 
-      // 1) WebRTC P2P broadcast (20Hz, zero Firestore cost!)
+      // 1) WebRTC P2P broadcast (20Hz, zero server load!)
       if (now - this.lastP2pSendMs >= 50) {
         this.lastP2pSendMs = now;
         const encoded = JSON.stringify(packet);
@@ -631,35 +550,36 @@ export class OnlineRoomManager {
         }
       }
 
-      // 2) Throttled Firestore fallback relay (~2.5Hz) if any remote peer lacks an open P2P channel
+      // 2) Throttled PostgreSQL relay fallback (~2.5Hz) if any remote peer lacks an open P2P channel
       const remoteCount = state.fighters.filter((f) => f.isRemote).length;
       const openCount = Array.from(this.channels.values()).filter((c) => c.readyState === 'open').length;
       if (remoteCount > openCount && !this.relayInFlight && now - this.lastRelaySendMs >= 400) {
         this.lastRelaySendMs = now;
         this.relayInFlight = true;
-        const path = `rooms/${this.roomCode}/players/${myUid}`;
-        updateDoc(doc(db, path), {
-          x: Math.round(packet.x),
-          y: Math.round(packet.y),
-          vx: Math.round(packet.vx),
-          vy: Math.round(packet.vy),
-          aimAngle: Number(packet.aimAngle.toFixed(3)),
-          facing: packet.facing,
-          hp: packet.hp,
-          maxHp: packet.maxHp,
-          shieldHp: packet.shieldHp,
-          alive: packet.alive,
-          pose: packet.pose,
-          kills: packet.kills,
-          deaths: packet.deaths,
-          primaryHeld: packet.primaryHeld,
-          sigSeq: packet.sigSeq,
-          ultSeq: packet.ultSeq,
-          dashSeq: packet.dashSeq,
-          updatedAt: serverTimestamp(),
+        authFetch(`/api/rooms/${encodeURIComponent(this.roomCode)}/player`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            x: Math.round(packet.x),
+            y: Math.round(packet.y),
+            vx: Math.round(packet.vx),
+            vy: Math.round(packet.vy),
+            aimAngle: Number(packet.aimAngle.toFixed(3)),
+            facing: packet.facing,
+            hp: packet.hp,
+            maxHp: packet.maxHp,
+            shieldHp: packet.shieldHp,
+            alive: packet.alive,
+            pose: packet.pose,
+            kills: packet.kills,
+            deaths: packet.deaths,
+            primaryHeld: packet.primaryHeld,
+            sigSeq: packet.sigSeq,
+            ultSeq: packet.ultSeq,
+            dashSeq: packet.dashSeq,
+          }),
         })
           .catch(() => {
-            // Silently skip transient offline writes
+            // Silently skip transient network errors
           })
           .finally(() => {
             this.relayInFlight = false;
@@ -724,17 +644,10 @@ export class OnlineRoomManager {
 
   async leaveRoom(): Promise<void> {
     const code = this.roomCode;
-    const uid = this.getMyUid();
-    const wasHost = this.isHost;
-
-    for (const u of this.unsubs) {
-      try {
-        u();
-      } catch {
-        // Ignore
-      }
+    if (this.pollTimer !== null) {
+      window.clearTimeout(this.pollTimer);
+      this.pollTimer = null;
     }
-    this.unsubs = [];
 
     for (const ch of this.channels.values()) {
       try {
@@ -757,6 +670,7 @@ export class OnlineRoomManager {
     this.playersMap.clear();
     this.remoteTracks.clear();
     this.processedSignalIds.clear();
+    this.lastSignalId = 0;
     this.roomCode = '';
     this.roomDoc = null;
     this.isHost = false;
@@ -766,22 +680,13 @@ export class OnlineRoomManager {
     this.ultSeq = 0;
     this.dashSeq = 0;
 
-    if (code && uid && auth.currentUser) {
+    if (code && auth.currentUser) {
       try {
-        await deleteDoc(doc(db, `rooms/${code}/players/${uid}`));
-        if (wasHost) {
-          await deleteDoc(doc(db, `rooms/${code}`));
-        } else {
-          const snap = await getDocs(query(collection(db, `rooms/${code}/players`), limit(6)));
-          if (snap.size > 0) {
-            await updateDoc(doc(db, `rooms/${code}`), {
-              playerCount: clampInt(snap.size, 1, 6),
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
+        await authFetch(`/api/rooms/${encodeURIComponent(code)}/leave`, {
+          method: 'POST',
+        });
       } catch {
-        // Safe cleanup if room already deleted
+        // Safe cleanup if room already closed
       }
     }
 
@@ -792,139 +697,150 @@ export class OnlineRoomManager {
     void this.leaveRoom();
   }
 
-  private subscribeToRoom(roomCode: string, myUid: string): void {
-    // 1) Room metadata listener
-    const unsubRoom = onSnapshot(
-      doc(db, `rooms/${roomCode}`),
-      (snap) => {
-        if (!snap.exists()) {
-          this.error = 'The host closed the room.';
-          void this.leaveRoom();
-          return;
-        }
-        const room = snap.data() as OnlineRoomDoc;
-        this.roomDoc = room;
-        this.isHost = room.hostUid === myUid;
+  private schedulePoll(): void {
+    if (this.pollTimer !== null) {
+      window.clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (!this.roomCode) return;
 
-        if (room.status === 'playing' && room.seed !== this.lastGameLaunchSeed) {
-          this.lastGameLaunchSeed = room.seed;
-          const allPlayers = Array.from(this.playersMap.values());
-          const me = allPlayers.find((p) => p.uid === myUid);
-          this.onMatchStart({
-            roomCode: room.roomCode,
-            mode: room.mode,
-            teamSize: room.teamSize,
-            mapTheme: room.mapTheme,
-            seed: room.seed,
-            localTeam: me?.team ?? 1,
-            players: allPlayers,
+    const myUid = this.getMyUid();
+    const remoteCount = Array.from(this.playersMap.values()).filter((p) => p.uid !== myUid).length;
+    const openCount = Array.from(this.channels.values()).filter((c) => c.readyState === 'open').length;
+    const isPlaying = this.roomDoc?.status === 'playing';
+    const needsRelay = isPlaying && remoteCount > openCount;
+    const delayMs = needsRelay ? 450 : isPlaying ? 2500 : 1200;
+
+    this.pollTimer = window.setTimeout(() => {
+      void this.pollOnce();
+    }, delayMs);
+  }
+
+  private async pollOnce(): Promise<void> {
+    if (!this.roomCode || this.pollInFlight) {
+      this.schedulePoll();
+      return;
+    }
+    const code = this.roomCode;
+    const myUid = this.getMyUid();
+    if (!myUid) return;
+
+    this.pollInFlight = true;
+    try {
+      const res = await authFetch(
+        `/api/rooms/${encodeURIComponent(code)}?afterSignalId=${this.lastSignalId}`
+      );
+      if (code !== this.roomCode) return;
+
+      if (res.status === 404) {
+        this.error = 'The host closed the room.';
+        await this.leaveRoom();
+        return;
+      }
+      if (!res.ok) return;
+
+      const data = (await res.json()) as {
+        room: OnlineRoomDoc;
+        players: OnlineRoomPlayer[];
+        signals: RtcSignalRecord[];
+      };
+
+      this.applyPlayersSnapshot(data.players, myUid);
+      this.handleRoomUpdate(data.room, myUid);
+
+      for (const sig of data.signals) {
+        if (sig.id > this.lastSignalId) this.lastSignalId = sig.id;
+        if (this.processedSignalIds.has(sig.id)) continue;
+        this.processedSignalIds.add(sig.id);
+        void this.handleIncomingSignal(code, myUid, sig.fromUid, sig.kind, sig.payload);
+        void authFetch(`/api/rooms/${encodeURIComponent(code)}/signals/${sig.id}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      }
+
+      this.emit();
+    } catch {
+      // Transient hiccup; retry on next tick
+    } finally {
+      this.pollInFlight = false;
+      if (this.roomCode === code) this.schedulePoll();
+    }
+  }
+
+  private handleRoomUpdate(room: OnlineRoomDoc, myUid: string): void {
+    this.roomDoc = room;
+    this.isHost = room.hostUid === myUid;
+
+    if (room.status === 'playing' && room.seed !== this.lastGameLaunchSeed) {
+      this.lastGameLaunchSeed = room.seed;
+      const allPlayers = Array.from(this.playersMap.values());
+      const me = allPlayers.find((p) => p.uid === myUid);
+      this.onMatchStart({
+        roomCode: room.roomCode,
+        mode: room.mode,
+        teamSize: room.teamSize,
+        mapTheme: room.mapTheme,
+        seed: room.seed,
+        localTeam: me?.team ?? 1,
+        players: allPlayers,
+      });
+    }
+  }
+
+  private applyPlayersSnapshot(players: OnlineRoomPlayer[], myUid: string): void {
+    const present = new Set<string>();
+    const now = performance.now();
+
+    for (const p of players) {
+      present.add(p.uid);
+      this.playersMap.set(p.uid, p);
+
+      if (p.uid !== myUid) {
+        const existing = this.remoteTracks.get(p.uid);
+        const ch = this.channels.get(p.uid);
+        const p2pFresh = ch?.readyState === 'open' && existing && now - existing.lastReceivedMs < 800;
+        if (!p2pFresh) {
+          this.ingestMotionPacket({
+            t: 's',
+            uid: p.uid,
+            x: p.x,
+            y: p.y,
+            vx: p.vx,
+            vy: p.vy,
+            aimAngle: p.aimAngle,
+            facing: p.facing === -1 ? -1 : 1,
+            hp: p.hp,
+            maxHp: p.maxHp,
+            shieldHp: p.shieldHp,
+            alive: p.alive,
+            pose: VALID_POSES.has(p.pose) ? p.pose : 'idle',
+            kills: p.kills,
+            deaths: p.deaths,
+            primaryHeld: Boolean(p.primaryHeld),
+            sigSeq: p.sigSeq,
+            ultSeq: p.ultSeq,
+            dashSeq: p.dashSeq,
+            ts: now,
           });
         }
-        this.emit();
-      },
-      (err) => {
-        console.warn('Room listener error:', err);
-      }
-    );
-    this.unsubs.push(unsubRoom);
 
-    // 2) Players subcollection listener (max 6 players per room)
-    const playersQ = query(collection(db, `rooms/${roomCode}/players`), limit(6));
-    const unsubPlayers = onSnapshot(
-      playersQ,
-      (snap) => {
-        const present = new Set<string>();
-        for (const d of snap.docs) {
-          const p = d.data() as OnlineRoomPlayer;
-          present.add(p.uid);
-          this.playersMap.set(p.uid, p);
-
-          if (p.uid !== myUid) {
-            // Seed or update fallback relay track if no fresher P2P packet arrived recently
-            const existing = this.remoteTracks.get(p.uid);
-            const now = performance.now();
-            const ch = this.channels.get(p.uid);
-            const p2pFresh = ch?.readyState === 'open' && existing && now - existing.lastReceivedMs < 800;
-            if (!p2pFresh) {
-              this.ingestMotionPacket({
-                t: 's',
-                uid: p.uid,
-                x: p.x,
-                y: p.y,
-                vx: p.vx,
-                vy: p.vy,
-                aimAngle: p.aimAngle,
-                facing: p.facing === -1 ? -1 : 1,
-                hp: p.hp,
-                maxHp: p.maxHp,
-                shieldHp: p.shieldHp,
-                alive: p.alive,
-                pose: VALID_POSES.has(p.pose) ? p.pose : 'idle',
-                kills: p.kills,
-                deaths: p.deaths,
-                primaryHeld: Boolean(p.primaryHeld),
-                sigSeq: p.sigSeq,
-                ultSeq: p.ultSeq,
-                dashSeq: p.dashSeq,
-                ts: now,
-              });
-            }
-
-            // Initiate WebRTC offer deterministically (lower UID initiates)
-            if (!this.peers.has(p.uid) && myUid < p.uid && typeof RTCPeerConnection !== 'undefined') {
-              void this.initiateWebRtc(roomCode, myUid, p.uid);
-            }
-          }
+        // Deterministic WebRTC initiator (lower UID sends offer)
+        if (!this.peers.has(p.uid) && myUid < p.uid && typeof RTCPeerConnection !== 'undefined') {
+          void this.initiateWebRtc(this.roomCode, myUid, p.uid);
         }
-
-        // Remove departed peers
-        for (const uid of Array.from(this.playersMap.keys())) {
-          if (!present.has(uid)) {
-            this.playersMap.delete(uid);
-            this.remoteTracks.delete(uid);
-            this.channels.get(uid)?.close();
-            this.channels.delete(uid);
-            this.peers.get(uid)?.close();
-            this.peers.delete(uid);
-          }
-        }
-        this.emit();
-      },
-      (err) => {
-        console.warn('Players listener error:', err);
       }
-    );
-    this.unsubs.push(unsubPlayers);
+    }
 
-    // 3) Recipient-scoped WebRTC signals listener (zero composite index!)
-    const signalsQ = query(
-      collection(db, `rooms/${roomCode}/signals`),
-      where('toUid', '==', myUid),
-      limit(30)
-    );
-    const unsubSignals = onSnapshot(
-      signalsQ,
-      (snap) => {
-        for (const change of snap.docChanges()) {
-          if (change.type !== 'added') continue;
-          const sid = change.doc.id;
-          if (this.processedSignalIds.has(sid)) continue;
-          this.processedSignalIds.add(sid);
-          const data = change.doc.data() as {
-            fromUid: string;
-            toUid: string;
-            kind: 'offer' | 'answer' | 'ice';
-            payload: string;
-          };
-          void this.handleIncomingSignal(roomCode, myUid, data.fromUid, data.kind, data.payload);
-          void deleteDoc(change.doc.ref).catch(() => {});
-        }
-      },
-      (err) => {
-        console.warn('Signals listener error:', err);
+    for (const uid of Array.from(this.playersMap.keys())) {
+      if (!present.has(uid)) {
+        this.playersMap.delete(uid);
+        this.remoteTracks.delete(uid);
+        this.channels.get(uid)?.close();
+        this.channels.delete(uid);
+        this.peers.get(uid)?.close();
+        this.peers.delete(uid);
       }
-    );
-    this.unsubs.push(unsubSignals);
+    }
   }
 
   private createPeerConnection(roomCode: string, myUid: string, remoteUid: string): RTCPeerConnection {
@@ -933,7 +849,7 @@ export class OnlineRoomManager {
 
     pc.onicecandidate = (ev) => {
       if (!ev.candidate) return;
-      void this.sendSignal(roomCode, myUid, remoteUid, 'ice', JSON.stringify(ev.candidate.toJSON()));
+      void this.sendSignal(roomCode, remoteUid, 'ice', JSON.stringify(ev.candidate.toJSON()));
     };
 
     pc.onconnectionstatechange = () => {
@@ -983,7 +899,7 @@ export class OnlineRoomManager {
       this.attachDataChannel(remoteUid, dc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await this.sendSignal(roomCode, myUid, remoteUid, 'offer', JSON.stringify(offer));
+      await this.sendSignal(roomCode, remoteUid, 'offer', JSON.stringify(offer));
     } catch {
       // Relay fallback remains active automatically
     }
@@ -1004,7 +920,7 @@ export class OnlineRoomManager {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await this.sendSignal(roomCode, myUid, fromUid, 'answer', JSON.stringify(answer));
+        await this.sendSignal(roomCode, fromUid, 'answer', JSON.stringify(answer));
       } else if (kind === 'answer' && pc) {
         const sdp = JSON.parse(payload) as RTCSessionDescriptionInit;
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -1019,23 +935,18 @@ export class OnlineRoomManager {
 
   private async sendSignal(
     roomCode: string,
-    fromUid: string,
     toUid: string,
     kind: 'offer' | 'answer' | 'ice',
     payload: string
   ): Promise<void> {
     if (payload.length > 11900) return;
-    const sigId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     try {
-      await setDoc(doc(db, `rooms/${roomCode}/signals/${sigId}`), {
-        fromUid,
-        toUid,
-        kind,
-        payload,
-        createdAt: serverTimestamp(),
+      await authFetch(`/api/rooms/${encodeURIComponent(roomCode)}/signals`, {
+        method: 'POST',
+        body: JSON.stringify({ toUid, kind, payload }),
       });
     } catch {
-      // Non-fatal; Firestore relay fallback continues
+      // Non-fatal; relay fallback continues
     }
   }
 

@@ -67,6 +67,7 @@ export function FriendsPanel({
   const [friendFeedback, setFriendFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [searching, setSearching] = useState(false);
   const [copiedTag, setCopiedTag] = useState(false);
+  const [mobileSection, setMobileSection] = useState<'friends' | 'profile'>('friends');
 
   const rank = getRankFromRp(profile.rp);
   const incoming = friends.filter((f) => f.status === 'pending_in');
@@ -110,9 +111,37 @@ export function FriendsPanel({
   };
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5 max-w-[1360px] w-full mx-auto overflow-y-auto roster-scroll pb-4">
+    <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-3.5 max-w-[1360px] w-full mx-auto overflow-y-auto roster-scroll pb-4">
+      {/* Mobile-only clean section switcher */}
+      <div className="lg:hidden grid grid-cols-2 gap-1 p-1 bg-[#0b1120]/94 border-[3px] border-[#0c0b16] rounded-xl shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileSection('friends')}
+          className={`h-9 rounded-lg font-display font-bold uppercase text-xs flex items-center justify-center gap-1.5 cursor-pointer ${
+            mobileSection === 'friends'
+              ? 'bg-[#facc15] text-[#0c0b16]'
+              : 'text-slate-300 hover:bg-[#1e293b]'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          Friends{incoming.length > 0 ? ` (${incoming.length})` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileSection('profile')}
+          className={`h-9 rounded-lg font-display font-bold uppercase text-xs flex items-center justify-center gap-1.5 cursor-pointer ${
+            mobileSection === 'profile'
+              ? 'bg-sky-400 text-[#0c0b16]'
+              : 'text-slate-300 hover:bg-[#1e293b]'
+          }`}
+        >
+          <UserCheck className="w-3.5 h-3.5" />
+          My Profile
+        </button>
+      </div>
+
       {/* LEFT: Player Battle Card, Username Editor & Cloud Account */}
-      <section className="lg:col-span-5 flex flex-col gap-3">
+      <section className={`${mobileSection === 'profile' ? 'flex' : 'hidden lg:flex'} lg:col-span-5 flex-col gap-3`}>
         {/* Live Battle Card Preview */}
         <div
           className="relative p-4 bg-[#0b1120]/94 border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl overflow-hidden"
@@ -292,7 +321,7 @@ export function FriendsPanel({
       </section>
 
       {/* RIGHT: Add Friend, Requests & Friends Roster */}
-      <section className="lg:col-span-7 flex flex-col gap-3">
+      <section className={`${mobileSection === 'friends' ? 'flex' : 'hidden lg:flex'} lg:col-span-7 flex-col gap-3`}>
         {/* Search & Add Friend */}
         <div className="p-4 bg-[#0b1120]/94 border-[3px] border-[#0c0b16] comic-shadow rounded-xl space-y-2.5">
           <div className="flex items-center justify-between gap-2">
