@@ -316,14 +316,14 @@ export function RankPanel({
                 Global Ranked Leaderboard
               </h3>
               <p className="text-xs text-slate-300 max-w-md">
-                Sign in with Google to save your RP in the cloud and compete against real Battle-World players worldwide.
+                Create a free account or sign in to save your RP and compete against real Battle-World players worldwide.
               </p>
               <button
                 type="button"
                 onClick={onSignIn}
                 className="px-6 py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer"
               >
-                Sign In With Google
+                Sign In / Register
               </button>
             </div>
           ) : leaderboardLoading ? (

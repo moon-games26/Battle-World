@@ -314,7 +314,7 @@ export function FriendsPanel({
               className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 border-2 border-[#0c0b16] rounded text-xs font-bold text-[#0c0b16] flex items-center gap-1 cursor-pointer shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              {authBusy ? '...' : 'Google Sign In'}
+              {authBusy ? '...' : 'Sign In / Save'}
             </button>
           )}
         </div>

@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flame, Gamepad2, Pause, Sparkles, Volume2, VolumeX, Wind } from 'lucide-react';
+import {
+  Flame,
+  Gamepad2,
+  HeadphoneOff,
+  Headphones,
+  Mic,
+  MicOff,
+  Pause,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wind,
+} from 'lucide-react';
 import { getMapTheme, getPlatformBottomY, getPlatformSurfaceY } from '../game/arena';
 import { getHero } from '../game/heroes';
 import type { HudFighterSnap, HudSnapshot, Platform } from '../game/types';
@@ -11,6 +23,10 @@ interface HudOverlayProps {
   showTouch: boolean;
   onlineRoomCode?: string;
   onlineConnLabel?: string;
+  micOn?: boolean;
+  speakerOn?: boolean;
+  onToggleMic?: () => void;
+  onToggleSpeaker?: () => void;
   onToggleTouch: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -281,6 +297,10 @@ export function HudOverlay({
   showTouch,
   onlineRoomCode,
   onlineConnLabel,
+  micOn = false,
+  speakerOn = true,
+  onToggleMic,
+  onToggleSpeaker,
   onToggleTouch,
   onToggleMute,
   onPause,
@@ -623,6 +643,44 @@ export function HudOverlay({
         {/* Top-right Controls & Kill Feed */}
         <div className="flex flex-col items-end gap-1.5 shrink-0">
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            {onlineRoomCode && onToggleMic && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}
+                aria-pressed={micOn}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMic();
+                }}
+                className={`${showTouch ? 'w-10 h-10' : 'w-9 h-9'} flex items-center justify-center border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer transition-transform active:scale-95 ${
+                  micOn
+                    ? 'bg-emerald-400 text-[#0c0b16]'
+                    : 'bg-[#0b1120]/94 hover:bg-[#1e293b] text-rose-400'
+                }`}
+              >
+                {micOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+              </button>
+            )}
+            {onlineRoomCode && onToggleSpeaker && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={speakerOn ? 'Mute teammate voice' : 'Unmute teammate voice'}
+                aria-pressed={speakerOn}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleSpeaker();
+                }}
+                className={`${showTouch ? 'w-10 h-10' : 'w-9 h-9'} flex items-center justify-center border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer transition-transform active:scale-95 ${
+                  speakerOn
+                    ? 'bg-sky-400 text-[#0c0b16]'
+                    : 'bg-[#0b1120]/94 hover:bg-[#1e293b] text-rose-400'
+                }`}
+              >
+                {speakerOn ? <Headphones className="w-4 h-4" /> : <HeadphoneOff className="w-4 h-4" />}
+              </button>
+            )}
             <FullscreenButton
               className={`${showTouch ? 'w-10 h-10' : 'w-9 h-9'} bg-[#0b1120]/94 hover:bg-[#1e293b] border-[3px] border-[#0c0b16] comic-shadow-sm`}
             />

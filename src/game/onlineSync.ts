@@ -1,4 +1,4 @@
-import { auth, authFetch } from '../firebase';
+import { authFetch, getCurrentUser } from '../lib/auth';
 import { getTargetPlayerCount, normalizeRoomCode } from './multiplayer';
 import type {
   AnimPose,
@@ -51,6 +51,15 @@ export interface OnlineRoomPlayer {
   dashSeq: number;
 }
 
+export interface VoiceState {
+  micOn: boolean;
+  speakerOn: boolean;
+  micBusy: boolean;
+  micError: string;
+  teammateCount: number;
+  connectedVoicePeers: number;
+}
+
 export interface OnlineSessionState {
   active: boolean;
   room: OnlineRoomDoc | null;
@@ -60,6 +69,7 @@ export interface OnlineSessionState {
   p2pCount: number;
   error: string;
   statusText: string;
+  voice: VoiceState;
 }
 
 interface NetMotionPacket {
@@ -181,6 +191,17 @@ export class OnlineRoomManager {
   private error = '';
   private statusText = '';
 
+  // Teammate-only WebRTC voice chat state
+  private micOn = false;
+  private speakerOn = true;
+  private micBusy = false;
+  private micError = '';
+  private localStream: MediaStream | null = null;
+  private audioSenders = new Map<string, RTCRtpSender>();
+  private remoteAudioEls = new Map<string, HTMLAudioElement>();
+  private makingOffer = new Map<string, boolean>();
+  private ignoreOffer = new Map<string, boolean>();
+
   private onState: (state: OnlineSessionState) => void;
   private onMatchStart: (payload: {
     roomCode: string;
@@ -209,19 +230,49 @@ export class OnlineRoomManager {
   }
 
   getMyUid(): string {
-    return auth.currentUser?.uid ?? '';
+    return getCurrentUser()?.uid ?? '';
   }
 
   isSignedInForRooms(): boolean {
-    return Boolean(auth.currentUser);
+    return Boolean(getCurrentUser());
   }
 
   isSignedInVerified(): boolean {
-    return Boolean(auth.currentUser && auth.currentUser.emailVerified);
+    const u = getCurrentUser();
+    return Boolean(u && !u.isGuest);
   }
 
   isGuestSession(): boolean {
-    return Boolean(auth.currentUser && auth.currentUser.isAnonymous);
+    const u = getCurrentUser();
+    return Boolean(u && u.isGuest);
+  }
+
+  private isTeammate(remoteUid: string): boolean {
+    const myUid = this.getMyUid();
+    if (!myUid || !remoteUid || remoteUid === myUid) return false;
+    const me = this.playersMap.get(myUid);
+    const other = this.playersMap.get(remoteUid);
+    if (!me || !other) return false;
+    if (this.roomDoc?.mode === 'boss') return true;
+    if (this.roomDoc?.teamSize === 'solo') return false;
+    return me.team !== 0 && me.team === other.team;
+  }
+
+  private countTeammates(): number {
+    const myUid = this.getMyUid();
+    let count = 0;
+    for (const p of this.playersMap.values()) {
+      if (p.uid !== myUid && this.isTeammate(p.uid)) count += 1;
+    }
+    return count;
+  }
+
+  private countConnectedVoicePeers(): number {
+    let count = 0;
+    for (const [uid, el] of this.remoteAudioEls) {
+      if (this.isTeammate(uid) && el.srcObject) count += 1;
+    }
+    return count;
   }
 
   getSessionState(): OnlineSessionState {
@@ -250,7 +301,142 @@ export class OnlineRoomManager {
       p2pCount: openChannels,
       error: this.error,
       statusText: this.statusText,
+      voice: {
+        micOn: this.micOn,
+        speakerOn: this.speakerOn,
+        micBusy: this.micBusy,
+        micError: this.micError,
+        teammateCount: this.countTeammates(),
+        connectedVoicePeers: this.countConnectedVoicePeers(),
+      },
     };
+  }
+
+  async toggleMic(): Promise<void> {
+    if (this.micBusy) return;
+    this.micError = '';
+
+    if (this.micOn) {
+      this.stopLocalMic();
+      this.emit();
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      this.micError = 'Voice mic is not supported on this browser.';
+      this.emit();
+      return;
+    }
+
+    this.micBusy = true;
+    this.emit();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+      this.localStream = stream;
+      this.micOn = true;
+      this.syncVoiceSenders();
+      if (this.countTeammates() === 0 && this.roomDoc?.teamSize === 'solo' && this.roomDoc?.mode !== 'boss') {
+        this.micError = 'Mic ready — switch to 2v2 or Squad v Squad to talk with teammates.';
+      }
+    } catch (err) {
+      const name = (err as { name?: string })?.name ?? '';
+      this.micError =
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? 'Microphone permission blocked. Allow mic access in browser settings.'
+          : 'Could not access microphone on this device.';
+      this.micOn = false;
+    } finally {
+      this.micBusy = false;
+      this.emit();
+    }
+  }
+
+  toggleSpeaker(): void {
+    this.speakerOn = !this.speakerOn;
+    this.applySpeakerMuteState();
+    this.emit();
+  }
+
+  private applySpeakerMuteState(): void {
+    for (const [uid, el] of this.remoteAudioEls) {
+      const shouldHear = this.speakerOn && this.isTeammate(uid);
+      el.muted = !shouldHear;
+      if (shouldHear) {
+        void el.play().catch(() => {
+          // Will unlock on next user gesture
+        });
+      }
+    }
+  }
+
+  private stopLocalMic(): void {
+    if (this.localStream) {
+      for (const track of this.localStream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // Ignore
+        }
+      }
+      this.localStream = null;
+    }
+    for (const [uid, sender] of this.audioSenders) {
+      const pc = this.peers.get(uid);
+      if (pc && pc.signalingState !== 'closed') {
+        try {
+          pc.removeTrack(sender);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    this.audioSenders.clear();
+    this.micOn = false;
+  }
+
+  private syncVoiceSenders(): void {
+    const audioTrack = this.micOn ? this.localStream?.getAudioTracks()[0] ?? null : null;
+    for (const [uid, pc] of this.peers) {
+      if (pc.signalingState === 'closed') continue;
+      const shouldSend = Boolean(audioTrack && this.isTeammate(uid));
+      const existing = this.audioSenders.get(uid);
+      if (shouldSend && audioTrack && !existing) {
+        try {
+          const sender = pc.addTrack(audioTrack, this.localStream!);
+          this.audioSenders.set(uid, sender);
+        } catch {
+          // Non-fatal
+        }
+      } else if (!shouldSend && existing) {
+        try {
+          pc.removeTrack(existing);
+        } catch {
+          // Non-fatal
+        }
+        this.audioSenders.delete(uid);
+      }
+    }
+    this.applySpeakerMuteState();
+  }
+
+  private removeRemoteAudio(uid: string): void {
+    const el = this.remoteAudioEls.get(uid);
+    if (el) {
+      try {
+        el.srcObject = null;
+        el.remove();
+      } catch {
+        // Ignore
+      }
+      this.remoteAudioEls.delete(uid);
+    }
   }
 
   private emit(): void {
@@ -267,7 +453,7 @@ export class OnlineRoomManager {
     rp: number;
   }): Promise<boolean> {
     if (!this.isSignedInForRooms()) {
-      this.error = 'Tap "Play as Guest" or sign in with Google to host an online room.';
+      this.error = 'Tap "Play as Guest" or sign in to host an online room.';
       this.emit();
       return false;
     }
@@ -315,7 +501,7 @@ export class OnlineRoomManager {
     rp: number;
   }): Promise<boolean> {
     if (!this.isSignedInForRooms()) {
-      this.error = 'Tap "Play as Guest" or sign in with Google to join a friend’s room.';
+      this.error = 'Tap "Play as Guest" or sign in to join a friend’s room.';
       this.emit();
       return false;
     }
@@ -424,6 +610,7 @@ export class OnlineRoomManager {
       if (res.ok) {
         const data = (await res.json()) as { player: OnlineRoomPlayer };
         this.playersMap.set(data.player.uid, data.player);
+        this.syncVoiceSenders();
         this.emit();
       }
     } catch {
@@ -649,6 +836,14 @@ export class OnlineRoomManager {
       this.pollTimer = null;
     }
 
+    this.stopLocalMic();
+    this.micError = '';
+    for (const uid of Array.from(this.remoteAudioEls.keys())) {
+      this.removeRemoteAudio(uid);
+    }
+    this.makingOffer.clear();
+    this.ignoreOffer.clear();
+
     for (const ch of this.channels.values()) {
       try {
         ch.close();
@@ -680,7 +875,7 @@ export class OnlineRoomManager {
     this.ultSeq = 0;
     this.dashSeq = 0;
 
-    if (code && auth.currentUser) {
+    if (code && getCurrentUser()) {
       try {
         await authFetch(`/api/rooms/${encodeURIComponent(code)}/leave`, {
           method: 'POST',
@@ -835,12 +1030,17 @@ export class OnlineRoomManager {
       if (!present.has(uid)) {
         this.playersMap.delete(uid);
         this.remoteTracks.delete(uid);
+        this.removeRemoteAudio(uid);
+        this.audioSenders.delete(uid);
+        this.makingOffer.delete(uid);
+        this.ignoreOffer.delete(uid);
         this.channels.get(uid)?.close();
         this.channels.delete(uid);
         this.peers.get(uid)?.close();
         this.peers.delete(uid);
       }
     }
+    this.syncVoiceSenders();
   }
 
   private createPeerConnection(roomCode: string, myUid: string, remoteUid: string): RTCPeerConnection {
@@ -850,6 +1050,44 @@ export class OnlineRoomManager {
     pc.onicecandidate = (ev) => {
       if (!ev.candidate) return;
       void this.sendSignal(roomCode, remoteUid, 'ice', JSON.stringify(ev.candidate.toJSON()));
+    };
+
+    pc.onnegotiationneeded = async () => {
+      try {
+        if (this.makingOffer.get(remoteUid)) return;
+        this.makingOffer.set(remoteUid, true);
+        await pc.setLocalDescription();
+        if (pc.localDescription) {
+          await this.sendSignal(roomCode, remoteUid, 'offer', JSON.stringify(pc.localDescription));
+        }
+      } catch {
+        // Non-fatal; polite peer pattern recovers cleanly
+      } finally {
+        this.makingOffer.set(remoteUid, false);
+      }
+    };
+
+    pc.ontrack = (ev) => {
+      const stream = ev.streams[0];
+      if (!stream || ev.track.kind !== 'audio') return;
+      if (typeof document === 'undefined') return;
+      let el = this.remoteAudioEls.get(remoteUid);
+      if (!el) {
+        el = document.createElement('audio');
+        el.autoplay = true;
+        el.setAttribute('playsinline', 'true');
+        el.style.display = 'none';
+        document.body.appendChild(el);
+        this.remoteAudioEls.set(remoteUid, el);
+      }
+      el.srcObject = stream;
+      el.muted = !this.speakerOn || !this.isTeammate(remoteUid);
+      if (!el.muted) {
+        void el.play().catch(() => {
+          // Will play on next user gesture
+        });
+      }
+      this.emit();
     };
 
     pc.onconnectionstatechange = () => {
@@ -865,6 +1103,19 @@ export class OnlineRoomManager {
     pc.ondatachannel = (ev) => {
       this.attachDataChannel(remoteUid, ev.channel);
     };
+
+    // Attach mic immediately if already enabled & remote is a teammate
+    if (this.micOn && this.localStream && this.isTeammate(remoteUid)) {
+      const track = this.localStream.getAudioTracks()[0];
+      if (track) {
+        try {
+          const sender = pc.addTrack(track, this.localStream);
+          this.audioSenders.set(remoteUid, sender);
+        } catch {
+          // Ignore
+        }
+      }
+    }
 
     return pc;
   }
@@ -897,9 +1148,7 @@ export class OnlineRoomManager {
       const pc = this.createPeerConnection(roomCode, myUid, remoteUid);
       const dc = pc.createDataChannel('bw_state', { ordered: false, maxRetransmits: 0 });
       this.attachDataChannel(remoteUid, dc);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await this.sendSignal(roomCode, remoteUid, 'offer', JSON.stringify(offer));
+      // onnegotiationneeded will fire automatically to send the initial offer
     } catch {
       // Relay fallback remains active automatically
     }
@@ -914,9 +1163,14 @@ export class OnlineRoomManager {
   ): Promise<void> {
     try {
       let pc = this.peers.get(fromUid);
+      const polite = myUid > fromUid;
       if (kind === 'offer') {
         if (!pc) pc = this.createPeerConnection(roomCode, myUid, fromUid);
         const sdp = JSON.parse(payload) as RTCSessionDescriptionInit;
+        const offerCollision = Boolean(this.makingOffer.get(fromUid)) || pc.signalingState !== 'stable';
+        const ignore = !polite && offerCollision;
+        this.ignoreOffer.set(fromUid, ignore);
+        if (ignore) return;
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -926,7 +1180,11 @@ export class OnlineRoomManager {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
       } else if (kind === 'ice' && pc) {
         const cand = JSON.parse(payload) as RTCIceCandidateInit;
-        await pc.addIceCandidate(new RTCIceCandidate(cand));
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch (iceErr) {
+          if (!this.ignoreOffer.get(fromUid)) throw iceErr;
+        }
       }
     } catch {
       // Relay fallback stays active seamlessly

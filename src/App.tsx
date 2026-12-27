@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { AuthModal } from './components/AuthModal';
 import { HudOverlay } from './components/HudOverlay';
 import { LobbyScreen, type LobbyTab } from './components/LobbyScreen';
 import {
@@ -9,7 +9,14 @@ import {
 } from './components/MobileOrientationGate';
 import { PauseModal, ResultModal } from './components/StatusModal';
 import { TouchControls } from './components/TouchControls';
-import { auth, signInAsGuest, signInWithGoogle, signOutAccount } from './firebase';
+import {
+  fetchSession,
+  getCurrentUser,
+  loginAccount,
+  registerAccount,
+  signInAsGuest,
+  signOutAccount,
+} from './lib/auth';
 import { computeBotInput } from './game/ai';
 import { MAP_THEME_IDS } from './game/arena';
 import { GameAudio } from './game/audio';
@@ -35,7 +42,6 @@ import {
   saveLocalProfile,
   searchPlayerByUsername,
   sendFriendRequestCloud,
-  syncOrCreateCloudProfile,
   trackHeroPickAndGetFavorite,
   updateCloudProfileIdentity,
 } from './game/profileStore';
@@ -154,6 +160,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [guestOnlineReady, setGuestOnlineReady] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -187,6 +194,14 @@ export default function App() {
     p2pCount: 0,
     error: '',
     statusText: '',
+    voice: {
+      micOn: false,
+      speakerOn: true,
+      micBusy: false,
+      micError: '',
+      teammateCount: 0,
+      connectedVoicePeers: 0,
+    },
   });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -304,39 +319,35 @@ export default function App() {
     showTouchRef.current = showTouch;
   }, [showTouch]);
 
-  // Listen to Firebase Auth state and seamlessly hydrate cloud profile/friends/matches
+  // Hydrate existing PostgreSQL session (cookie-based) on initial mount
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    let cancelled = false;
+    void (async () => {
+      const { user, profile: cloudProfile } = await fetchSession();
+      if (cancelled) return;
       if (!user) {
         setGuestOnlineReady(false);
-        const local = { ...loadLocalProfile(), isCloudSynced: false };
-        setProfile(local);
-        setFriends(loadLocalFriends());
-        setMatches(loadLocalMatches());
+        setProfile({ ...loadLocalProfile(), isCloudSynced: false });
         return;
       }
-      if (user.isAnonymous) {
-        // Guest online account (like Among Us): enables real cross-device rooms without touching permanent profiles
+      if (user.isGuest) {
         setGuestOnlineReady(true);
         setAuthError('');
-        const local = { ...profileRef.current, isCloudSynced: false };
-        setProfile(local);
+        setProfile({ ...profileRef.current, isCloudSynced: false });
         return;
       }
       setGuestOnlineReady(false);
       setAuthError('');
-      setAuthBusy(true);
+      if (cloudProfile) {
+        setProfile(cloudProfile);
+        saveLocalProfile(cloudProfile);
+      }
       try {
-        const synced = await syncOrCreateCloudProfile(
-          user.uid,
-          user.displayName,
-          profileRef.current
-        );
-        setProfile(synced);
         const [cloudFriends, cloudMatches] = await Promise.all([
           loadCloudFriends(user.uid),
           loadCloudMatches(user.uid),
         ]);
+        if (cancelled) return;
         setFriends(cloudFriends);
         saveLocalFriends(cloudFriends);
         if (cloudMatches.length > 0) {
@@ -344,26 +355,80 @@ export default function App() {
           saveLocalMatches(cloudMatches);
         }
       } catch (err) {
-        console.error('Failed syncing cloud profile:', err);
+        console.error('Failed loading cloud account data:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hydratePermanentAccount = useCallback(async (uid: string, syncedProfile: PlayerProfile) => {
+    setGuestOnlineReady(false);
+    setAuthError('');
+    setProfile(syncedProfile);
+    saveLocalProfile(syncedProfile);
+    try {
+      const [cloudFriends, cloudMatches] = await Promise.all([
+        loadCloudFriends(uid),
+        loadCloudMatches(uid),
+      ]);
+      setFriends(cloudFriends);
+      saveLocalFriends(cloudFriends);
+      if (cloudMatches.length > 0) {
+        setMatches(cloudMatches);
+        saveLocalMatches(cloudMatches);
+      }
+    } catch (err) {
+      console.error('Failed syncing cloud profile data:', err);
+    }
+  }, []);
+
+  const handleOpenAuthModal = useCallback(() => {
+    setAuthError('');
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleRegister = useCallback(
+    async (params: { username: string; password: string; email?: string }): Promise<boolean> => {
+      setAuthBusy(true);
+      setAuthError('');
+      try {
+        const { user, profile: created } = await registerAccount({
+          ...params,
+          guestProfile: profileRef.current,
+        });
+        await hydratePermanentAccount(user.uid, created);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not create account.';
+        setAuthError(msg);
+        return false;
       } finally {
         setAuthBusy(false);
       }
-    });
-    return () => unsub();
-  }, []);
+    },
+    [hydratePermanentAccount]
+  );
 
-  const handleSignIn = useCallback(async () => {
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      console.error('Google Sign-In failed:', err);
-      setAuthError('Google Sign-In was cancelled or blocked. Try Play as Guest instead!');
-    } finally {
-      setAuthBusy(false);
-    }
-  }, []);
+  const handleLogin = useCallback(
+    async (params: { identifier: string; password: string }): Promise<boolean> => {
+      setAuthBusy(true);
+      setAuthError('');
+      try {
+        const { user, profile: loaded } = await loginAccount(params);
+        await hydratePermanentAccount(user.uid, loaded);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Incorrect username/email or password.';
+        setAuthError(msg);
+        return false;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [hydratePermanentAccount]
+  );
 
   const handlePlayAsGuest = useCallback(async (nickname: string) => {
     const cleaned = nickname.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16);
@@ -381,17 +446,14 @@ export default function App() {
     setAuthBusy(true);
     setAuthError('');
     try {
-      await signInAsGuest();
+      await signInAsGuest(finalName);
       setGuestOnlineReady(true);
     } catch (err) {
-      const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
-        setAuthError(
-          'Guest login is not turned on yet. Enable Anonymous Sign-In in Firebase Console → Authentication → Sign-in method.'
-        );
-      } else {
-        setAuthError('Could not start guest session right now. Please try again.');
-      }
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not start guest session right now. Please try again.';
+      setAuthError(msg);
       console.error('Guest sign-in failed:', err);
     } finally {
       setAuthBusy(false);
@@ -401,7 +463,9 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     setAuthBusy(true);
     try {
+      await onlineRef.current?.leaveRoom();
       await signOutAccount();
+      setGuestOnlineReady(false);
       const guest = { ...profileRef.current, isCloudSynced: false };
       saveLocalProfile(guest);
       setProfile(guest);
@@ -436,10 +500,11 @@ export default function App() {
   );
 
   const handleRefreshLeaderboard = useCallback(async () => {
-    if (!profileRef.current.isCloudSynced || !auth.currentUser) return;
+    const me = getCurrentUser();
+    if (!profileRef.current.isCloudSynced || !me || me.isGuest) return;
     setLeaderboardLoading(true);
     try {
-      const entries = await loadGlobalLeaderboard(auth.currentUser.uid);
+      const entries = await loadGlobalLeaderboard(me.uid);
       setLeaderboard(entries);
     } catch (err) {
       console.error('Failed loading leaderboard:', err);
@@ -458,7 +523,8 @@ export default function App() {
       return { ok: false, message: 'You cannot add yourself as a friend.' };
     }
 
-    if (!profileRef.current.isCloudSynced || !auth.currentUser) {
+    const me = getCurrentUser();
+    if (!profileRef.current.isCloudSynced || !me || me.isGuest) {
       const localFriend: FriendRecord = {
         friendUid: `local_${check.clean.toLowerCase()}`,
         username: check.clean,
@@ -477,7 +543,7 @@ export default function App() {
       });
       return {
         ok: true,
-        message: `Saved ${check.clean} locally. Sign in with Google to send live cloud requests.`,
+        message: `Saved ${check.clean} locally. Create an account to send live friend requests.`,
       };
     }
 
@@ -486,7 +552,7 @@ export default function App() {
       if (!target) {
         return { ok: false, message: `No player found with username "${check.clean}".` };
       }
-      if (target.uid === auth.currentUser.uid) {
+      if (target.uid === me.uid) {
         return { ok: false, message: 'You cannot add yourself as a friend.' };
       }
       const req = await sendFriendRequestCloud(profileRef.current, target);
@@ -710,7 +776,7 @@ export default function App() {
     const mgr = new OnlineRoomManager(
       (next) => setOnline(next),
       (payload) => {
-        const myUid = auth.currentUser?.uid ?? '';
+        const myUid = getCurrentUser()?.uid ?? '';
         const remotes = payload.players
           .filter((pl) => pl.uid !== myUid)
           .map((pl) => ({
@@ -1016,7 +1082,7 @@ export default function App() {
                 rp: p.rp,
               });
             } else {
-              setAuthError('Tap "Play as Guest" above or sign in with Google to host a cross-device room!');
+              setAuthError('Tap "Play as Guest" above or Sign In to host a cross-device room!');
             }
           }}
           onJoinRoom={(code) => {
@@ -1030,7 +1096,7 @@ export default function App() {
                 rp: p.rp,
               });
             } else {
-              setAuthError('Tap "Play as Guest" above or sign in with Google to join a friend’s room!');
+              setAuthError('Tap "Play as Guest" above or Sign In to join a friend’s room!');
             }
           }}
           onLeaveRoom={() => {
@@ -1042,6 +1108,8 @@ export default function App() {
           }}
           onSwitchRoomTeam={() => void onlineRef.current?.switchMyTeam()}
           onToggleRoomReady={() => void onlineRef.current?.toggleMyReady()}
+          onToggleMic={() => void onlineRef.current?.toggleMic()}
+          onToggleSpeaker={() => onlineRef.current?.toggleSpeaker()}
           onStartOnlineMatch={() => void onlineRef.current?.startMatchAsHost()}
           onStartMatchmaking={() =>
             lobbyClientRef.current?.startMatchmaking(
@@ -1057,7 +1125,7 @@ export default function App() {
           onCancelMatchmaking={() => lobbyClientRef.current?.cancelMatchmaking()}
           onLaunchMatchNow={() => lobbyClientRef.current?.launchMatchNow()}
           onPlay={handleLaunchFromLobby}
-          onSignIn={() => void handleSignIn()}
+          onSignIn={handleOpenAuthModal}
           onPlayAsGuest={(nickname) => void handlePlayAsGuest(nickname)}
           onSignOut={() => void handleSignOut()}
           onSaveIdentity={handleSaveIdentity}
@@ -1083,6 +1151,10 @@ export default function App() {
                   ? 'CLOUD'
                   : 'LIVE'
             }
+            micOn={online.voice.micOn}
+            speakerOn={online.voice.speakerOn}
+            onToggleMic={() => void onlineRef.current?.toggleMic()}
+            onToggleSpeaker={() => onlineRef.current?.toggleSpeaker()}
             onToggleTouch={() => setShowTouch((prev) => !prev)}
             onToggleMute={handleToggleMute}
             onPause={() => {
@@ -1127,6 +1199,18 @@ export default function App() {
           onViewRank={() => openLobby('rank')}
         />
       )}
+      <AuthModal
+        open={authModalOpen}
+        defaultUsername={profile.username}
+        busy={authBusy}
+        error={authError}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setAuthError('');
+        }}
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+      />
       <MobileOrientationGate />
     </main>
   );

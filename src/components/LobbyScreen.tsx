@@ -8,10 +8,14 @@ import {
   Crown,
   Flame,
   Globe,
+  HeadphoneOff,
+  Headphones,
   LogOut,
   Map as MapIcon,
   Maximize2,
   Menu,
+  Mic,
+  MicOff,
   Play,
   Radar,
   Shield,
@@ -76,6 +80,8 @@ interface LobbyScreenProps {
   onLeaveRoom: () => void;
   onSwitchRoomTeam: () => void;
   onToggleRoomReady: () => void;
+  onToggleMic: () => void;
+  onToggleSpeaker: () => void;
   onStartOnlineMatch: () => void;
   onStartMatchmaking: () => void;
   onCancelMatchmaking: () => void;
@@ -300,6 +306,8 @@ export function LobbyScreen({
   onLeaveRoom,
   onSwitchRoomTeam,
   onToggleRoomReady,
+  onToggleMic,
+  onToggleSpeaker,
   onStartOnlineMatch,
   onStartMatchmaking,
   onCancelMatchmaking,
@@ -1248,7 +1256,7 @@ export function LobbyScreen({
                         onClick={onSignIn}
                         className="px-3.5 h-9 lg:h-10 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-[11px] lg:text-xs border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
                       >
-                        Google Sign In
+                        Sign In / Save
                       </button>
                     </div>
                   </div>
@@ -1258,7 +1266,7 @@ export function LobbyScreen({
               {guestOnlineReady && !profile.isCloudSynced && !online.active && (
                 <div className="px-3 py-2 bg-emerald-950/60 border-2 border-emerald-400 rounded-xl flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] lg:text-xs text-emerald-200">
-                    Guest <strong className="text-white">{profile.username}</strong> ready for online rooms!
+                    Guest <strong className="text-white">{profile.username}</strong> ready for online rooms &amp; voice chat!
                   </div>
                   <button
                     type="button"
@@ -1266,7 +1274,7 @@ export function LobbyScreen({
                     onClick={onSignIn}
                     className="px-2.5 py-1 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-[10px] border-2 border-[#0c0b16] rounded cursor-pointer whitespace-nowrap"
                   >
-                    Link Google
+                    Create Account
                   </button>
                 </div>
               )}
@@ -1316,6 +1324,35 @@ export function LobbyScreen({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
+                        onClick={onToggleMic}
+                        disabled={online.voice.micBusy}
+                        aria-label={online.voice.micOn ? 'Turn mic off' : 'Turn mic on'}
+                        aria-pressed={online.voice.micOn}
+                        className={`px-2.5 py-1.5 border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
+                          online.voice.micOn
+                            ? 'bg-emerald-400 text-[#0c0b16]'
+                            : 'bg-[#1e293b] hover:bg-[#334155] text-rose-300'
+                        }`}
+                      >
+                        {online.voice.micOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                        {online.voice.micOn ? 'Mic On' : 'Mic Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleSpeaker}
+                        aria-label={online.voice.speakerOn ? 'Turn speaker off' : 'Turn speaker on'}
+                        aria-pressed={online.voice.speakerOn}
+                        className={`px-2.5 py-1.5 border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase flex items-center gap-1 cursor-pointer ${
+                          online.voice.speakerOn
+                            ? 'bg-sky-400 text-[#0c0b16]'
+                            : 'bg-[#1e293b] hover:bg-[#334155] text-rose-300'
+                        }`}
+                      >
+                        {online.voice.speakerOn ? <Headphones className="w-3.5 h-3.5" /> : <HeadphoneOff className="w-3.5 h-3.5" />}
+                        {online.voice.speakerOn ? 'Spkr On' : 'Spkr Off'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={onSwitchRoomTeam}
                         className="px-2.5 py-1.5 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase text-white cursor-pointer"
                       >
@@ -1338,6 +1375,9 @@ export function LobbyScreen({
                       </button>
                     </div>
                   </div>
+                  {online.voice.micError && (
+                    <p className="text-[11px] font-bold text-amber-300">{online.voice.micError}</p>
+                  )}
 
                   {/* Blue Squad vs Red Squad Live Slots */}
                   <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
@@ -1657,9 +1697,9 @@ export function LobbyScreen({
                   <span>
                     Cross-Device Sync:{' '}
                     {profile.isCloudSynced
-                      ? 'Google Cloud + WebRTC P2P Ready'
+                      ? 'PostgreSQL + WebRTC Voice Ready'
                       : guestOnlineReady
-                        ? 'Guest Online + WebRTC P2P Ready'
+                        ? 'Guest Online + Voice Ready'
                         : 'Tap Play as Guest or Sign In'}
                   </span>
                   <span>Local Split-Screen: P1 WASD · P2 Arrows</span>

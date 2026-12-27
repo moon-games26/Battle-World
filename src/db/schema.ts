@@ -11,10 +11,40 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
+export const accounts = pgTable(
+  'accounts',
+  {
+    uid: text('uid').primaryKey(), // Generated server-side account ID (acc_* or gst_*)
+    loginNameLower: text('login_name_lower').unique(), // Lowercase username for permanent accounts
+    emailLower: text('email_lower').unique(), // Optional lowercase email for permanent accounts
+    passwordHash: text('password_hash'), // scrypt salt:hash (null for guest accounts)
+    isGuest: boolean('is_guest').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('accounts_guest_created_idx').on(table.isGuest, table.createdAt)]
+);
+
+export const authSessions = pgTable(
+  'auth_sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(), // SHA-256 hex of raw Bearer/cookie token
+    uid: text('uid')
+      .notNull()
+      .references(() => accounts.uid, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('auth_sessions_uid_idx').on(table.uid),
+    index('auth_sessions_expires_idx').on(table.expiresAt),
+  ]
+);
+
 export const profiles = pgTable(
   'profiles',
   {
-    uid: text('uid').primaryKey(), // Verified Firebase Auth UID
+    uid: text('uid').primaryKey(), // Account UID from PostgreSQL accounts table
     username: text('username').notNull(),
     usernameLower: text('username_lower').notNull().unique(),
     tag: text('tag').notNull(),

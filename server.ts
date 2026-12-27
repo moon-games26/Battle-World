@@ -1,10 +1,13 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { and, asc, desc, eq, gt, ne, or } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
+  accounts,
+  authSessions,
   friends,
   matchRecords,
   onlineRooms,
@@ -12,7 +15,19 @@ import {
   roomPlayers,
   rtcSignals,
 } from './src/db/schema.ts';
-import { requireAuth, requireVerifiedAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  clearSessionCookie,
+  extractRawToken,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  requireAuth,
+  requireVerifiedAuth,
+  SESSION_TTL_MS,
+  setSessionCookie,
+  verifyPassword,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 import {
   CURRENT_SEASON,
   getRankFromRp,
@@ -183,10 +198,329 @@ function handleDbError(res: Response, label: string, err: unknown, status = 500)
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '128kb' }));
 
+// Simple in-memory rate limiter for auth endpoints
+const authRateMap = new Map<string, { count: number; resetAt: number }>();
+function checkAuthRateLimit(req: Request, maxPerWindow = 25, windowMs = 60_000): boolean {
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  const entry = authRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    if (authRateMap.size > 5000) {
+      for (const [k, v] of authRateMap) {
+        if (now > v.resetAt) authRateMap.delete(k);
+      }
+    }
+    authRateMap.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxPerWindow) return false;
+  entry.count += 1;
+  return true;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+async function createSessionForUid(uid: string): Promise<string> {
+  const rawToken = generateSessionToken();
+  const tokenHash = hashSessionToken(rawToken);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  await db.insert(authSessions).values({ tokenHash, uid, expiresAt });
+  return rawToken;
+}
+
 // =========================================================================
-// Profiles, Identity, Search & Leaderboard (Verified Google Accounts)
+// Self-Contained PostgreSQL Accounts & Sessions (Zero Firebase!)
+// =========================================================================
+
+app.get('/api/auth/me', async (req: AuthRequest, res: Response) => {
+  try {
+    const extracted = extractRawToken(req);
+    if (!extracted) {
+      res.json({ user: null, profile: null });
+      return;
+    }
+    const tokenHash = hashSessionToken(extracted.token);
+    const rows = await db
+      .select({
+        uid: accounts.uid,
+        emailLower: accounts.emailLower,
+        loginNameLower: accounts.loginNameLower,
+        isGuest: accounts.isGuest,
+      })
+      .from(authSessions)
+      .innerJoin(accounts, eq(authSessions.uid, accounts.uid))
+      .where(and(eq(authSessions.tokenHash, tokenHash), gt(authSessions.expiresAt, new Date())))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) {
+      clearSessionCookie(req, res);
+      res.json({ user: null, profile: null });
+      return;
+    }
+
+    const user = {
+      uid: row.uid,
+      email: row.emailLower ?? null,
+      usernameLower: row.loginNameLower ?? null,
+      isGuest: row.isGuest,
+    };
+
+    if (row.isGuest) {
+      res.json({ user, profile: null });
+      return;
+    }
+
+    const [profileRow] = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.uid, row.uid))
+      .limit(1);
+
+    res.json({
+      user,
+      profile: profileRow ? serializeProfile(profileRow) : null,
+    });
+  } catch (err) {
+    handleDbError(res, 'Auth session lookup failed', err);
+  }
+});
+
+app.post('/api/auth/guest', async (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 30, 60_000)) {
+    res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
+    return;
+  }
+  try {
+    const uid = `gst_${crypto.randomBytes(10).toString('hex')}`;
+    await db.insert(accounts).values({
+      uid,
+      loginNameLower: null,
+      emailLower: null,
+      passwordHash: null,
+      isGuest: true,
+    });
+    const rawToken = await createSessionForUid(uid);
+    setSessionCookie(req, res, rawToken);
+    res.status(201).json({
+      token: rawToken,
+      user: {
+        uid,
+        email: null,
+        usernameLower: null,
+        isGuest: true,
+      },
+    });
+  } catch (err) {
+    handleDbError(res, 'Guest sign-in failed', err);
+  }
+});
+
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 15, 60_000)) {
+    res.status(429).json({ error: 'Too many account attempts. Please wait a minute.' });
+    return;
+  }
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawUsername = typeof body.username === 'string' ? body.username : '';
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+    const validName = validateUsername(rawUsername);
+    if (!validName.ok) {
+      res.status(400).json({ error: validName.error || 'Enter a valid username (3–16 chars).' });
+      return;
+    }
+    if (rawPassword.length < 6 || rawPassword.length > 128) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    if (rawEmail && (rawEmail.length > 160 || !EMAIL_RE.test(rawEmail))) {
+      res.status(400).json({ error: 'Please enter a valid email address (or leave it blank).' });
+      return;
+    }
+
+    const lowerName = validName.clean.toLowerCase();
+    const existingName = await db
+      .select({ uid: profiles.uid })
+      .from(profiles)
+      .where(eq(profiles.usernameLower, lowerName))
+      .limit(1);
+    if (existingName[0]) {
+      res.status(409).json({ error: `"${validName.clean}" is already taken. Try another username.` });
+      return;
+    }
+
+    if (rawEmail) {
+      const existingEmail = await db
+        .select({ uid: accounts.uid })
+        .from(accounts)
+        .where(eq(accounts.emailLower, rawEmail))
+        .limit(1);
+      if (existingEmail[0]) {
+        res.status(409).json({ error: 'An account with that email already exists. Try logging in.' });
+        return;
+      }
+    }
+
+    const passwordHash = await hashPassword(rawPassword);
+    const uid = `acc_${crypto.randomBytes(10).toString('hex')}`;
+    const seed = (body.guestProfile ?? {}) as Record<string, unknown>;
+    const rp = clampInt(seed.rp, 0, 999999, 0);
+    const peakRp = Math.max(rp, clampInt(seed.peakRp, 0, 999999, rp));
+    const wins = clampInt(seed.wins, 0, 100000, 0);
+    const matches = Math.max(wins, clampInt(seed.matches, 0, 200000, wins));
+    const winStreak = clampInt(seed.winStreak, 0, 10000, 0);
+    const bestStreak = Math.max(winStreak, clampInt(seed.bestStreak, 0, 10000, winStreak));
+    const hero = sanitizeHero(seed.avatarHero);
+
+    const createdProfile = await db.transaction(async (tx) => {
+      await tx.insert(accounts).values({
+        uid,
+        loginNameLower: lowerName,
+        emailLower: rawEmail || null,
+        passwordHash,
+        isGuest: false,
+      });
+      const [profileRow] = await tx
+        .insert(profiles)
+        .values({
+          uid,
+          username: validName.clean,
+          usernameLower: lowerName,
+          tag: sanitizeTag(seed.tag),
+          avatarHero: hero,
+          title:
+            typeof seed.title === 'string' && seed.title.trim().length >= 2
+              ? seed.title.trim().slice(0, 28)
+              : 'Rookie Brawler',
+          bannerColor: sanitizeBannerColor(seed.bannerColor),
+          rp,
+          peakRp,
+          tier: getRankFromRp(rp).tier,
+          wins,
+          matches,
+          kills: clampInt(seed.kills, 0, 1000000, 0),
+          deaths: clampInt(seed.deaths, 0, 1000000, 0),
+          damageDealt: clampInt(seed.damageDealt, 0, 500000000, 0),
+          winStreak,
+          bestStreak,
+          favoriteHero: sanitizeHero(seed.favoriteHero ?? hero),
+          season: CURRENT_SEASON,
+        })
+        .returning();
+      return profileRow;
+    });
+
+    const rawToken = await createSessionForUid(uid);
+    setSessionCookie(req, res, rawToken);
+    res.status(201).json({
+      token: rawToken,
+      user: {
+        uid,
+        email: rawEmail || null,
+        usernameLower: lowerName,
+        isGuest: false,
+      },
+      profile: serializeProfile(createdProfile),
+    });
+  } catch (err) {
+    if (isPgUniqueViolation(err)) {
+      res.status(409).json({ error: 'That username or email is already registered.' });
+      return;
+    }
+    handleDbError(res, 'Account registration failed', err);
+  }
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 15, 60_000)) {
+    res.status(429).json({ error: 'Too many login attempts. Please wait a minute.' });
+    return;
+  }
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+
+    if (!identifier || !rawPassword) {
+      res.status(400).json({ error: 'Enter your username (or email) and password.' });
+      return;
+    }
+
+    const found = await db
+      .select()
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.isGuest, false),
+          identifier.includes('@')
+            ? eq(accounts.emailLower, identifier)
+            : eq(accounts.loginNameLower, identifier)
+        )
+      )
+      .limit(1);
+
+    const acc = found[0];
+    if (!acc || !acc.passwordHash) {
+      res.status(401).json({ error: 'Incorrect username/email or password.' });
+      return;
+    }
+
+    const ok = await verifyPassword(rawPassword, acc.passwordHash);
+    if (!ok) {
+      res.status(401).json({ error: 'Incorrect username/email or password.' });
+      return;
+    }
+
+    const [profileRow] = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.uid, acc.uid))
+      .limit(1);
+    if (!profileRow) {
+      res.status(500).json({ error: 'Account profile missing. Please contact support.' });
+      return;
+    }
+
+    const rawToken = await createSessionForUid(acc.uid);
+    setSessionCookie(req, res, rawToken);
+    res.json({
+      token: rawToken,
+      user: {
+        uid: acc.uid,
+        email: acc.emailLower ?? null,
+        usernameLower: acc.loginNameLower ?? null,
+        isGuest: false,
+      },
+      profile: serializeProfile(profileRow),
+    });
+  } catch (err) {
+    handleDbError(res, 'Account login failed', err);
+  }
+});
+
+app.post('/api/auth/logout', async (req: Request, res: Response) => {
+  try {
+    const extracted = extractRawToken(req);
+    if (extracted) {
+      const tokenHash = hashSessionToken(extracted.token);
+      await db.delete(authSessions).where(eq(authSessions.tokenHash, tokenHash));
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  } catch (err) {
+    clearSessionCookie(req, res);
+    handleDbError(res, 'Logout failed', err);
+  }
+});
+
+// =========================================================================
+// Profiles, Identity, Search & Leaderboard (Registered Accounts)
 // =========================================================================
 
 app.post('/api/profile/sync', requireVerifiedAuth, async (req: AuthRequest, res: Response) => {
@@ -313,26 +647,36 @@ app.patch('/api/profile/identity', requireVerifiedAuth, async (req: AuthRequest,
       return;
     }
 
-    const updated = await db
-      .update(profiles)
-      .set({
-        username: valid.clean,
-        usernameLower: newLower,
-        avatarHero: sanitizeHero(body.avatarHero),
-        title: typeof body.title === 'string' && body.title.trim().length >= 2
-          ? body.title.trim().slice(0, 28)
-          : 'Rookie Brawler',
-        bannerColor: sanitizeBannerColor(body.bannerColor),
-        updatedAt: new Date(),
-      })
-      .where(eq(profiles.uid, uid))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(profiles)
+        .set({
+          username: valid.clean,
+          usernameLower: newLower,
+          avatarHero: sanitizeHero(body.avatarHero),
+          title: typeof body.title === 'string' && body.title.trim().length >= 2
+            ? body.title.trim().slice(0, 28)
+            : 'Rookie Brawler',
+          bannerColor: sanitizeBannerColor(body.bannerColor),
+          updatedAt: new Date(),
+        })
+        .where(eq(profiles.uid, uid))
+        .returning();
 
-    if (!updated[0]) {
+      if (row) {
+        await tx
+          .update(accounts)
+          .set({ loginNameLower: newLower, updatedAt: new Date() })
+          .where(eq(accounts.uid, uid));
+      }
+      return row;
+    });
+
+    if (!updated) {
       res.status(404).json({ error: 'Profile not found.' });
       return;
     }
-    res.json({ profile: serializeProfile(updated[0]) });
+    res.json({ profile: serializeProfile(updated) });
   } catch (err) {
     if (isPgUniqueViolation(err)) {
       res.status(409).json({ error: 'That username is already taken. Try another one.' });
@@ -392,7 +736,7 @@ app.get('/api/players/search', requireVerifiedAuth, async (req: AuthRequest, res
 });
 
 // =========================================================================
-// Match History & Stats Persistence (Verified Google Accounts)
+// Match History & Stats Persistence (Registered Accounts)
 // =========================================================================
 
 app.get('/api/matches', requireVerifiedAuth, async (req: AuthRequest, res: Response) => {
@@ -516,7 +860,7 @@ app.post('/api/matches', requireVerifiedAuth, async (req: AuthRequest, res: Resp
 });
 
 // =========================================================================
-// Friends System (Verified Google Accounts)
+// Friends System (Registered Accounts)
 // =========================================================================
 
 app.get('/api/friends', requireVerifiedAuth, async (req: AuthRequest, res: Response) => {
@@ -683,7 +1027,7 @@ app.delete(
 );
 
 // =========================================================================
-// Online Multiplayer Rooms & WebRTC Signaling (Google OR Guest Anonymous!)
+// Online Multiplayer Rooms, Voice & WebRTC Signaling (Account OR Guest!)
 // =========================================================================
 
 app.post('/api/rooms', requireAuth, async (req: AuthRequest, res: Response) => {

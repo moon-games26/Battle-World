@@ -1,4 +1,4 @@
-import { auth, authFetch } from '../firebase';
+import { authFetch, getCurrentUser } from '../lib/auth';
 import {
   CURRENT_SEASON,
   generatePlayerTag,
@@ -254,7 +254,7 @@ export async function updateCloudProfileIdentity(
   const valid = validateUsername(updates.username);
   if (!valid.ok) return { ok: false, error: valid.error };
 
-  const uid = auth.currentUser?.uid;
+  const user = getCurrentUser();
   const nextProfile: PlayerProfile = {
     ...current,
     username: valid.clean,
@@ -264,7 +264,7 @@ export async function updateCloudProfileIdentity(
     bannerColor: /^#[0-9a-fA-F]{6}$/.test(updates.bannerColor) ? updates.bannerColor : '#facc15',
   };
 
-  if (!uid || !current.isCloudSynced || auth.currentUser?.isAnonymous) {
+  if (!user || !current.isCloudSynced || user.isGuest) {
     saveLocalProfile(nextProfile);
     return { ok: true, profile: nextProfile };
   }
@@ -311,8 +311,8 @@ export async function persistMatchResultToCloud(
     createdAtMs: Date.now(),
   };
 
-  const uid = auth.currentUser?.uid;
-  if (!uid || !profile.isCloudSynced || auth.currentUser?.isAnonymous) return localItem;
+  const user = getCurrentUser();
+  if (!user || !profile.isCloudSynced || user.isGuest) return localItem;
 
   const res = await authFetch('/api/matches', {
     method: 'POST',
