@@ -67,6 +67,8 @@ interface LobbyScreenProps {
   authBusy: boolean;
   guestOnlineReady: boolean;
   authError: string;
+  supabaseReady: boolean;
+  supabaseNotice: string | null;
   onChangeTab: (tab: LobbyTab) => void;
   onSelectHero: (heroId: HeroId) => void;
   onSelectP2Hero: (heroId: HeroId) => void;
@@ -293,6 +295,8 @@ export function LobbyScreen({
   authBusy,
   guestOnlineReady,
   authError,
+  supabaseReady,
+  supabaseNotice,
   onChangeTab,
   onSelectHero,
   onSelectP2Hero,
@@ -1279,7 +1283,19 @@ export function LobbyScreen({
                 </div>
               )}
 
-              {/* Active Cross-Device PostgreSQL + WebRTC Room */}
+              {/* Supabase setup banner when env vars aren't configured yet */}
+              {!supabaseReady && supabaseNotice && (
+                <div className="p-3 bg-amber-950/70 border-2 border-amber-400 rounded-xl space-y-1">
+                  <div className="font-display font-bold uppercase text-xs text-amber-300">
+                    Connect Supabase For Online Play
+                  </div>
+                  <p className="text-[11px] text-amber-100 leading-snug">
+                    {supabaseNotice} Local &amp; bot matches work right now without setup.
+                  </p>
+                </div>
+              )}
+
+              {/* Active Cross-Device Supabase + WebRTC Room */}
               {online.active && online.room ? (
                 <div className="p-3.5 lg:p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1697,10 +1713,12 @@ export function LobbyScreen({
                   <span>
                     Cross-Device Sync:{' '}
                     {profile.isCloudSynced
-                      ? 'PostgreSQL + WebRTC Voice Ready'
+                      ? 'Supabase + WebRTC Voice Ready'
                       : guestOnlineReady
                         ? 'Guest Online + Voice Ready'
-                        : 'Tap Play as Guest or Sign In'}
+                        : supabaseReady
+                          ? 'Tap Play as Guest or Sign In'
+                          : 'Offline Mode (Add Supabase Env Vars)'}
                   </span>
                   <span>Local Split-Screen: P1 WASD · P2 Arrows</span>
                 </div>

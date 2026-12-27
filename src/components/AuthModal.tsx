@@ -6,16 +6,28 @@ interface AuthModalProps {
   defaultUsername: string;
   busy: boolean;
   error: string;
+  infoMessage?: string;
+  supabaseReady: boolean;
+  supabaseNotice?: string | null;
   onClose: () => void;
-  onLogin: (params: { identifier: string; password: string }) => Promise<boolean>;
-  onRegister: (params: { username: string; password: string; email?: string }) => Promise<boolean>;
+  onLogin: (params: { email: string; password: string }) => Promise<boolean>;
+  onRegister: (params: {
+    username: string;
+    email: string;
+    password: string;
+  }) => Promise<{ ok: boolean; closeOnSuccess?: boolean }>;
 }
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AuthModal({
   open,
   defaultUsername,
   busy,
   error,
+  infoMessage,
+  supabaseReady,
+  supabaseNotice,
   onClose,
   onLogin,
   onRegister,
@@ -24,7 +36,6 @@ export function AuthModal({
   const [username, setUsername] = useState(
     defaultUsername.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)
   );
-  const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
@@ -34,6 +45,21 @@ export function AuthModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError('');
+
+    if (!supabaseReady) {
+      setLocalError(
+        supabaseNotice ||
+          'Supabase is not connected yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel, then redeploy.'
+      );
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!SIMPLE_EMAIL_RE.test(cleanEmail)) {
+      setLocalError('Please enter a valid email address.');
+      return;
+    }
+
     if (mode === 'register') {
       const cleanName = username.trim();
       if (cleanName.length < 3 || cleanName.length > 16 || !/^[a-zA-Z0-9_-]+$/.test(cleanName)) {
@@ -44,21 +70,23 @@ export function AuthModal({
         setLocalError('Password must be at least 6 characters.');
         return;
       }
-      const ok = await onRegister({
+      const res = await onRegister({
         username: cleanName,
+        email: cleanEmail,
         password,
-        email: email.trim() || undefined,
       });
-      if (ok) {
+      if (res.ok) {
         setPassword('');
-        onClose();
+        if (res.closeOnSuccess !== false) {
+          onClose();
+        }
       }
     } else {
-      if (!identifier.trim() || !password) {
-        setLocalError('Enter your username (or email) and password.');
+      if (!password) {
+        setLocalError('Enter your password.');
         return;
       }
-      const ok = await onLogin({ identifier: identifier.trim(), password });
+      const ok = await onLogin({ email: cleanEmail, password });
       if (ok) {
         setPassword('');
         onClose();
@@ -98,6 +126,12 @@ export function AuthModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {!supabaseReady && supabaseNotice && (
+          <div className="px-3 py-2 bg-amber-950/70 border-2 border-amber-400 rounded-lg text-[11px] text-amber-200 leading-snug">
+            {supabaseNotice}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-1 p-1 bg-[#020617] border-2 border-[#0c0b16] rounded-lg">
           <button
@@ -143,7 +177,7 @@ export function AuthModal({
                 />
               </label>
               <label className="block text-[10px] font-bold uppercase text-slate-300">
-                Email (optional)
+                Email
                 <input
                   type="email"
                   autoComplete="email"
@@ -156,13 +190,13 @@ export function AuthModal({
             </div>
           ) : (
             <label className="block text-[10px] font-bold uppercase text-slate-300">
-              Username or Email
+              Email
               <input
-                type="text"
-                autoComplete="username"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="AceBrawler"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="player@example.com"
                 className="mt-1 w-full h-9 px-3 bg-[#020617] border-2 border-[#0c0b16] rounded-lg text-sm text-white focus:outline-none focus:border-sky-400"
               />
             </label>
@@ -180,6 +214,9 @@ export function AuthModal({
             />
           </label>
 
+          {infoMessage && (
+            <p className="text-xs font-bold text-emerald-300">{infoMessage}</p>
+          )}
           {displayError && (
             <p className="text-xs font-bold text-rose-400">{displayError}</p>
           )}

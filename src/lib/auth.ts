@@ -1,18 +1,18 @@
-import type { PlayerProfile } from '../game/profileStore';
+import type { User } from '@supabase/supabase-js';
+import { getSupabase, getSupabaseConfigIssue, isSupabaseConfigured, tryGetSupabase } from './supabase';
 
 export interface AuthUser {
   uid: string;
   email: string | null;
   usernameLower: string | null;
+  displayNameHint: string | null;
   isGuest: boolean;
 }
 
 type AuthListener = (user: AuthUser | null) => void;
 
-// Kept strictly in JS memory (never written to localStorage/sessionStorage).
-// Persistence across page reloads over HTTPS uses the server's HttpOnly cookie.
-let memoryToken: string | null = null;
 let currentUser: AuthUser | null = null;
+let authSubscriptionStarted = false;
 const listeners = new Set<AuthListener>();
 
 function emitAuth(): void {
@@ -21,11 +21,79 @@ function emitAuth(): void {
   }
 }
 
+function mapSupabaseUser(user: User | null): AuthUser | null {
+  if (!user) return null;
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const rawName = typeof meta.username === 'string' ? meta.username.trim() : '';
+  const isGuest = Boolean(
+    user.is_anonymous ||
+      (user.app_metadata as Record<string, unknown> | undefined)?.provider === 'anonymous'
+  );
+  return {
+    uid: user.id,
+    email: user.email ?? null,
+    usernameLower: rawName ? rawName.toLowerCase() : null,
+    displayNameHint: rawName || null,
+    isGuest,
+  };
+}
+
+export function formatSupabaseAuthError(err: unknown, fallback: string): string {
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof (err as { message?: unknown })?.message === 'string'
+        ? String((err as { message: string }).message)
+        : '';
+  const lower = msg.toLowerCase();
+
+  if (!isSupabaseConfigured) {
+    return getSupabaseConfigIssue() ?? fallback;
+  }
+  if (lower.includes('anonymous') && lower.includes('disabled')) {
+    return 'Guest login is turned off in Supabase. Enable Anonymous sign-ins in Supabase Dashboard → Authentication → Providers.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Please confirm your email address first (check your inbox), or turn off "Confirm email" in Supabase Authentication settings.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'An account with this email already exists. Switch to Log In instead.';
+  }
+  if (lower.includes('invalid login credentials')) {
+    return 'Incorrect email or password. Double-check and try again.';
+  }
+  if (lower.includes('password should be at least') || lower.includes('weak password')) {
+    return 'Password must be at least 6 characters.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Too many attempts right now. Please wait a minute and try again.';
+  }
+  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+    return 'Could not reach Supabase. Verify your internet connection and VITE_SUPABASE_URL.';
+  }
+  return msg.trim() || fallback;
+}
+
+export function ensureAuthListener(): void {
+  if (authSubscriptionStarted) return;
+  const supabase = tryGetSupabase();
+  if (!supabase) return;
+  authSubscriptionStarted = true;
+  supabase.auth.onAuthStateChange((_event, session) => {
+    currentUser = mapSupabaseUser(session?.user ?? null);
+    emitAuth();
+  });
+}
+
 export function getCurrentUser(): AuthUser | null {
   return currentUser;
 }
 
 export function subscribeAuth(listener: AuthListener): () => void {
+  ensureAuthListener();
   listeners.add(listener);
   listener(currentUser);
   return () => {
@@ -33,128 +101,146 @@ export function subscribeAuth(listener: AuthListener): () => void {
   };
 }
 
-function buildHeaders(initHeaders?: HeadersInit): Headers {
-  const headers = new Headers(initHeaders);
-  headers.set('X-Requested-With', 'BattleWorld');
-  if (!headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (memoryToken) {
-    headers.set('Authorization', `Bearer ${memoryToken}`);
-  }
-  return headers;
-}
-
-export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(input, {
-    ...init,
-    credentials: 'include',
-    headers: buildHeaders(init.headers),
-  });
-}
-
-async function readErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = (await res.json()) as { error?: string };
-    if (typeof data?.error === 'string' && data.error.trim()) return data.error;
-  } catch {
-    // Ignore non-JSON body
-  }
-  return fallback;
-}
-
-export async function fetchSession(): Promise<{
-  user: AuthUser | null;
-  profile: PlayerProfile | null;
-}> {
-  try {
-    const res = await authFetch('/api/auth/me', { method: 'GET' });
-    if (!res.ok) {
-      currentUser = null;
-      memoryToken = null;
-      emitAuth();
-      return { user: null, profile: null };
-    }
-    const data = (await res.json()) as {
-      user: AuthUser | null;
-      profile: PlayerProfile | null;
-    };
-    currentUser = data.user ?? null;
+export async function fetchSessionUser(): Promise<AuthUser | null> {
+  const supabase = tryGetSupabase();
+  if (!supabase) {
+    currentUser = null;
     emitAuth();
-    return { user: currentUser, profile: data.profile ?? null };
+    return null;
+  }
+  ensureAuthListener();
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      currentUser = null;
+      emitAuth();
+      return null;
+    }
+    currentUser = mapSupabaseUser(data.session?.user ?? null);
+    emitAuth();
+    return currentUser;
   } catch {
-    return { user: currentUser, profile: null };
+    currentUser = null;
+    emitAuth();
+    return null;
   }
 }
 
 export async function signInAsGuest(nickname: string): Promise<AuthUser> {
-  const res = await authFetch('/api/auth/guest', {
-    method: 'POST',
-    body: JSON.stringify({ nickname }),
-  });
-  if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Could not start guest session. Please try again.'));
+  const supabase = getSupabase();
+  ensureAuthListener();
+  const cleanName = nickname.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'GuestHero';
+
+  // Reuse existing anonymous session if already active
+  const { data: sessionData } = await supabase.auth.getSession();
+  const existing = mapSupabaseUser(sessionData.session?.user ?? null);
+  if (existing && existing.isGuest) {
+    currentUser = existing;
+    emitAuth();
+    return existing;
   }
-  const data = (await res.json()) as { token: string; user: AuthUser };
-  memoryToken = data.token;
-  currentUser = data.user;
+
+  const { data, error } = await supabase.auth.signInAnonymously({
+    options: {
+      data: { username: cleanName },
+    },
+  });
+  if (error || !data.user) {
+    throw new Error(
+      formatSupabaseAuthError(error, 'Could not start guest session. Please try again.')
+    );
+  }
+  const mapped = mapSupabaseUser(data.user);
+  if (!mapped) {
+    throw new Error('Could not start guest session. Please try again.');
+  }
+  currentUser = mapped;
   emitAuth();
-  return data.user;
+  return mapped;
 }
 
 export async function registerAccount(params: {
   username: string;
+  email: string;
   password: string;
-  email?: string;
-  guestProfile?: PlayerProfile;
-}): Promise<{ user: AuthUser; profile: PlayerProfile }> {
-  const res = await authFetch('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(params),
+}): Promise<{ user: AuthUser; needsEmailConfirm: boolean }> {
+  const supabase = getSupabase();
+  ensureAuthListener();
+
+  const cleanName = params.username.trim();
+  const cleanEmail = params.email.trim().toLowerCase();
+
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password: params.password,
+    options: {
+      data: { username: cleanName },
+    },
   });
-  if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Could not create account. Please try again.'));
+  if (error || !data.user) {
+    throw new Error(
+      formatSupabaseAuthError(error, 'Could not create account. Please try again.')
+    );
   }
-  const data = (await res.json()) as {
-    token: string;
-    user: AuthUser;
-    profile: PlayerProfile;
-  };
-  memoryToken = data.token;
-  currentUser = data.user;
+
+  // If Supabase requires email confirmation, no session JWT is issued yet.
+  if (!data.session) {
+    return {
+      user: {
+        uid: data.user.id,
+        email: data.user.email ?? cleanEmail,
+        usernameLower: cleanName.toLowerCase(),
+        displayNameHint: cleanName,
+        isGuest: false,
+      },
+      needsEmailConfirm: true,
+    };
+  }
+
+  const mapped = mapSupabaseUser(data.user);
+  if (!mapped) {
+    throw new Error('Could not create account. Please try again.');
+  }
+  currentUser = mapped;
   emitAuth();
-  return { user: data.user, profile: data.profile };
+  return { user: mapped, needsEmailConfirm: false };
 }
 
 export async function loginAccount(params: {
-  identifier: string;
+  email: string;
   password: string;
-}): Promise<{ user: AuthUser; profile: PlayerProfile }> {
-  const res = await authFetch('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(params),
+}): Promise<AuthUser> {
+  const supabase = getSupabase();
+  ensureAuthListener();
+
+  const cleanEmail = params.email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password: params.password,
   });
-  if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Invalid username/email or password.'));
+  if (error || !data.user) {
+    throw new Error(
+      formatSupabaseAuthError(error, 'Incorrect email or password.')
+    );
   }
-  const data = (await res.json()) as {
-    token: string;
-    user: AuthUser;
-    profile: PlayerProfile;
-  };
-  memoryToken = data.token;
-  currentUser = data.user;
+  const mapped = mapSupabaseUser(data.user);
+  if (!mapped) {
+    throw new Error('Could not sign in right now. Please try again.');
+  }
+  currentUser = mapped;
   emitAuth();
-  return { user: data.user, profile: data.profile };
+  return mapped;
 }
 
 export async function signOutAccount(): Promise<void> {
-  try {
-    await authFetch('/api/auth/logout', { method: 'POST' });
-  } catch {
-    // Always clear client session state cleanly
+  const supabase = tryGetSupabase();
+  if (supabase) {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Always clear local session state cleanly
+    }
   }
-  memoryToken = null;
   currentUser = null;
   emitAuth();
 }

@@ -10,13 +10,15 @@ import {
 import { PauseModal, ResultModal } from './components/StatusModal';
 import { TouchControls } from './components/TouchControls';
 import {
-  fetchSession,
+  fetchSessionUser,
   getCurrentUser,
   loginAccount,
   registerAccount,
   signInAsGuest,
   signOutAccount,
+  subscribeAuth,
 } from './lib/auth';
+import { getSupabaseConfigIssue, isSupabaseConfigured } from './lib/supabase';
 import { computeBotInput } from './game/ai';
 import { MAP_THEME_IDS } from './game/arena';
 import { GameAudio } from './game/audio';
@@ -42,6 +44,7 @@ import {
   saveLocalProfile,
   searchPlayerByUsername,
   sendFriendRequestCloud,
+  syncOrCreateCloudProfile,
   trackHeroPickAndGetFavorite,
   updateCloudProfileIdentity,
 } from './game/profileStore';
@@ -163,6 +166,8 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [guestOnlineReady, setGuestOnlineReady] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authInfo, setAuthInfo] = useState('');
+  const supabaseConfigIssue = getSupabaseConfigIssue();
 
   const [room, setRoom] = useState<RoomState>(() => {
     const initial = loadLocalProfile();
@@ -319,50 +324,6 @@ export default function App() {
     showTouchRef.current = showTouch;
   }, [showTouch]);
 
-  // Hydrate existing PostgreSQL session (cookie-based) on initial mount
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const { user, profile: cloudProfile } = await fetchSession();
-      if (cancelled) return;
-      if (!user) {
-        setGuestOnlineReady(false);
-        setProfile({ ...loadLocalProfile(), isCloudSynced: false });
-        return;
-      }
-      if (user.isGuest) {
-        setGuestOnlineReady(true);
-        setAuthError('');
-        setProfile({ ...profileRef.current, isCloudSynced: false });
-        return;
-      }
-      setGuestOnlineReady(false);
-      setAuthError('');
-      if (cloudProfile) {
-        setProfile(cloudProfile);
-        saveLocalProfile(cloudProfile);
-      }
-      try {
-        const [cloudFriends, cloudMatches] = await Promise.all([
-          loadCloudFriends(user.uid),
-          loadCloudMatches(user.uid),
-        ]);
-        if (cancelled) return;
-        setFriends(cloudFriends);
-        saveLocalFriends(cloudFriends);
-        if (cloudMatches.length > 0) {
-          setMatches(cloudMatches);
-          saveLocalMatches(cloudMatches);
-        }
-      } catch (err) {
-        console.error('Failed loading cloud account data:', err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const hydratePermanentAccount = useCallback(async (uid: string, syncedProfile: PlayerProfile) => {
     setGuestOnlineReady(false);
     setAuthError('');
@@ -384,26 +345,86 @@ export default function App() {
     }
   }, []);
 
+  // Hydrate existing Supabase Auth session on initial mount & watch auth changes
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+
+    const applyUser = async (user: ReturnType<typeof getCurrentUser>) => {
+      if (cancelled) return;
+      if (!user) {
+        setGuestOnlineReady(false);
+        setProfile({ ...loadLocalProfile(), isCloudSynced: false });
+        return;
+      }
+      if (user.isGuest) {
+        setGuestOnlineReady(true);
+        setAuthError('');
+        setProfile({ ...profileRef.current, isCloudSynced: false });
+        return;
+      }
+      try {
+        const synced = await syncOrCreateCloudProfile(
+          user.uid,
+          user.displayNameHint,
+          profileRef.current
+        );
+        if (cancelled) return;
+        await hydratePermanentAccount(user.uid, synced);
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Failed hydrating Supabase profile:', err);
+        }
+      }
+    };
+
+    void fetchSessionUser().then((user) => applyUser(user));
+    const unsubscribe = subscribeAuth((user) => {
+      if (!user) {
+        setGuestOnlineReady(false);
+      } else if (user.isGuest) {
+        setGuestOnlineReady(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [hydratePermanentAccount]);
+
   const handleOpenAuthModal = useCallback(() => {
     setAuthError('');
+    setAuthInfo('');
     setAuthModalOpen(true);
   }, []);
 
   const handleRegister = useCallback(
-    async (params: { username: string; password: string; email?: string }): Promise<boolean> => {
+    async (params: {
+      username: string;
+      email: string;
+      password: string;
+    }): Promise<{ ok: boolean; closeOnSuccess?: boolean }> => {
       setAuthBusy(true);
       setAuthError('');
+      setAuthInfo('');
       try {
-        const { user, profile: created } = await registerAccount({
-          ...params,
-          guestProfile: profileRef.current,
-        });
+        const { user, needsEmailConfirm } = await registerAccount(params);
+        if (needsEmailConfirm) {
+          setAuthInfo('Account created! Check your email to confirm your address, then Log In.');
+          return { ok: true, closeOnSuccess: false };
+        }
+        const created = await syncOrCreateCloudProfile(
+          user.uid,
+          params.username,
+          profileRef.current
+        );
         await hydratePermanentAccount(user.uid, created);
-        return true;
+        return { ok: true, closeOnSuccess: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Could not create account.';
         setAuthError(msg);
-        return false;
+        return { ok: false };
       } finally {
         setAuthBusy(false);
       }
@@ -412,15 +433,21 @@ export default function App() {
   );
 
   const handleLogin = useCallback(
-    async (params: { identifier: string; password: string }): Promise<boolean> => {
+    async (params: { email: string; password: string }): Promise<boolean> => {
       setAuthBusy(true);
       setAuthError('');
+      setAuthInfo('');
       try {
-        const { user, profile: loaded } = await loginAccount(params);
-        await hydratePermanentAccount(user.uid, loaded);
+        const user = await loginAccount(params);
+        const synced = await syncOrCreateCloudProfile(
+          user.uid,
+          user.displayNameHint,
+          profileRef.current
+        );
+        await hydratePermanentAccount(user.uid, synced);
         return true;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Incorrect username/email or password.';
+        const msg = err instanceof Error ? err.message : 'Incorrect email or password.';
         setAuthError(msg);
         return false;
       } finally {
@@ -771,7 +798,7 @@ export default function App() {
     };
   }, [startMatch]);
 
-  // Setup real cross-device PostgreSQL + WebRTC P2P multiplayer manager
+  // Setup real cross-device Supabase Realtime + WebRTC P2P multiplayer manager
   useEffect(() => {
     const mgr = new OnlineRoomManager(
       (next) => setOnline(next),
@@ -1038,6 +1065,8 @@ export default function App() {
           authBusy={authBusy}
           guestOnlineReady={guestOnlineReady}
           authError={authError}
+          supabaseReady={isSupabaseConfigured}
+          supabaseNotice={supabaseConfigIssue}
           onChangeTab={(next) => {
             audioRef.current.unlock();
             audioRef.current.play('ui_click');
@@ -1204,9 +1233,13 @@ export default function App() {
         defaultUsername={profile.username}
         busy={authBusy}
         error={authError}
+        infoMessage={authInfo}
+        supabaseReady={isSupabaseConfigured}
+        supabaseNotice={supabaseConfigIssue}
         onClose={() => {
           setAuthModalOpen(false);
           setAuthError('');
+          setAuthInfo('');
         }}
         onLogin={handleLogin}
         onRegister={handleRegister}
