@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getCurrentUser } from '../lib/auth';
-import { getSupabaseConfigIssue, isSupabaseConfigured, tryGetSupabase } from '../lib/supabase';
+import { isSupabaseConfigured, tryGetSupabase } from '../lib/supabase';
 import { HERO_IDS } from './heroes';
 import { getTargetPlayerCount, normalizeRoomCode } from './multiplayer';
 import type {
@@ -265,12 +265,14 @@ export function getMultiplayerMaxPlayers(mode: GameModeId, teamSize: TeamSize): 
 export class OnlineRoomManager {
   private roomCode = '';
   private isHost = false;
+  private isLocalMode = false;
   private roomDoc: OnlineRoomDoc | null = null;
   private playersMap = new Map<string, OnlineRoomPlayer>();
   private peers = new Map<string, RTCPeerConnection>();
   private channels = new Map<string, RTCDataChannel>();
   private remoteTracks = new Map<string, RemoteTrack>();
   private realtimeChannel: RealtimeChannel | null = null;
+  private localChannel: BroadcastChannel | null = null;
   private pollTimer: number | null = null;
   private refreshInFlight = false;
   private lastGameLaunchSeed = -1;
@@ -327,7 +329,7 @@ export class OnlineRoomManager {
   }
 
   isSignedInForRooms(): boolean {
-    return isSupabaseConfigured && Boolean(getCurrentUser());
+    return Boolean(getCurrentUser());
   }
 
   isSignedInVerified(): boolean {
@@ -589,6 +591,14 @@ export class OnlineRoomManager {
   }
 
   private notifyRoomChanged(): void {
+    if (this.isLocalMode) {
+      try {
+        this.localChannel?.postMessage({ type: 'room_changed', roomCode: this.roomCode, ts: Date.now() });
+      } catch {
+        // Ignore
+      }
+      return;
+    }
     if (!this.realtimeChannel) return;
     void this.realtimeChannel.send({
       type: 'broadcast',
@@ -597,9 +607,65 @@ export class OnlineRoomManager {
     });
   }
 
+  private readLocalRooms(): Record<string, { room: OnlineRoomDoc; players: OnlineRoomPlayer[] }> {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem('bw_local_rooms_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writeLocalRooms(map: Record<string, { room: OnlineRoomDoc; players: OnlineRoomPlayer[] }>): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('bw_local_rooms_v1', JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private attachLocalChannel(code: string): void {
+    this.detachLocalChannel();
+    if (typeof BroadcastChannel === 'undefined') return;
+    const bc = new BroadcastChannel('bw_local_rooms_v1');
+    bc.onmessage = (ev) => {
+      if (ev.data?.roomCode === code) {
+        const snap = this.readLocalRooms()[code];
+        const myUid = this.getMyUid();
+        if (!snap) {
+          this.error = 'The host closed the room.';
+          void this.leaveRoom();
+          return;
+        }
+        if (myUid) {
+          this.applyPlayersSnapshot(snap.players, myUid);
+          this.handleRoomUpdate(snap.room, myUid);
+          this.emit();
+        }
+      }
+    };
+    this.localChannel = bc;
+  }
+
+  private detachLocalChannel(): void {
+    if (this.localChannel) {
+      try {
+        this.localChannel.close();
+      } catch {
+        // Ignore
+      }
+      this.localChannel = null;
+    }
+  }
+
   private async fetchRoomSnapshot(
     code: string
   ): Promise<{ room: OnlineRoomDoc; players: OnlineRoomPlayer[] } | null> {
+    if (this.isLocalMode) {
+      return this.readLocalRooms()[code] ?? null;
+    }
     const supabase = tryGetSupabase();
     if (!supabase) return null;
 
@@ -627,12 +693,6 @@ export class OnlineRoomManager {
     mapTheme: MapThemeId;
     rp: number;
   }): Promise<boolean> {
-    const supabase = tryGetSupabase();
-    if (!supabase) {
-      this.error = getSupabaseConfigIssue() ?? 'Supabase is not configured yet.';
-      this.emit();
-      return false;
-    }
     if (!this.isSignedInForRooms()) {
       this.error = 'Tap "Play as Guest" or sign in to host an online room.';
       this.emit();
@@ -647,6 +707,64 @@ export class OnlineRoomManager {
     const seed = Math.floor(Math.random() * 900000) + 1000;
     const cleanName = params.username.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'Player';
     const cleanTag = /^\d{4}$/.test(params.tag) ? params.tag : '1000';
+
+    const supabase = tryGetSupabase();
+    if (!supabase) {
+      const code = generateRoomCode();
+      const room: OnlineRoomDoc = {
+        roomCode: code,
+        hostUid: myUid,
+        mode: params.mode,
+        teamSize: params.teamSize,
+        mapTheme: params.mapTheme,
+        status: 'waiting',
+        seed,
+        maxPlayers,
+        playerCount: 1,
+      };
+      const hostPlayer: OnlineRoomPlayer = {
+        uid: myUid,
+        username: cleanName,
+        tag: cleanTag,
+        heroId: safeHero(params.heroId),
+        team: 1,
+        rp: Math.max(0, Math.min(999999, Math.round(params.rp || 0))),
+        ready: true,
+        isHost: true,
+        x: 400,
+        y: 300,
+        vx: 0,
+        vy: 0,
+        aimAngle: 0,
+        facing: 1,
+        hp: 100,
+        maxHp: 100,
+        shieldHp: 0,
+        alive: true,
+        pose: 'idle',
+        kills: 0,
+        deaths: 0,
+        primaryHeld: false,
+        sigSeq: 0,
+        ultSeq: 0,
+        dashSeq: 0,
+      };
+      const allRooms = this.readLocalRooms();
+      allRooms[code] = { room, players: [hostPlayer] };
+      this.writeLocalRooms(allRooms);
+
+      this.isLocalMode = true;
+      this.roomCode = code;
+      this.roomDoc = room;
+      this.isHost = true;
+      this.lastGameLaunchSeed = -1;
+      this.playersMap.clear();
+      this.playersMap.set(hostPlayer.uid, hostPlayer);
+      this.attachLocalChannel(code);
+      this.statusText = `Local Room ${code} live (same-browser tabs). Add Supabase env vars for cross-device online play.`;
+      this.emit();
+      return true;
+    }
 
     try {
       let createdCode = '';
@@ -721,12 +839,6 @@ export class OnlineRoomManager {
     heroId: HeroId;
     rp: number;
   }): Promise<boolean> {
-    const supabase = tryGetSupabase();
-    if (!supabase) {
-      this.error = getSupabaseConfigIssue() ?? 'Supabase is not configured yet.';
-      this.emit();
-      return false;
-    }
     if (!this.isSignedInForRooms()) {
       this.error = 'Tap "Play as Guest" or sign in to join a friend’s room.';
       this.emit();
@@ -742,6 +854,73 @@ export class OnlineRoomManager {
 
     await this.leaveRoom();
     this.error = '';
+
+    const supabase = tryGetSupabase();
+    if (!supabase) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[code];
+      if (!entry) {
+        this.error = `Local room "${code}" was not found. Host a room in another tab first, or connect Supabase for cross-device rooms.`;
+        this.emit();
+        return false;
+      }
+      const myUid = this.getMyUid();
+      const cleanName = params.username.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'Player';
+      const cleanTag = /^\d{4}$/.test(params.tag) ? params.tag : '1000';
+      const existingIdx = entry.players.findIndex((p) => p.uid === myUid);
+      if (existingIdx < 0 && entry.players.length >= entry.room.maxPlayers) {
+        this.error = `Room "${code}" is full (${entry.players.length}/${entry.room.maxPlayers}).`;
+        this.emit();
+        return false;
+      }
+      const t1 = entry.players.filter((p) => p.team === 1).length;
+      const t2 = entry.players.filter((p) => p.team === 2).length;
+      const nextTeam: TeamId = entry.room.mode === 'boss' || t1 <= t2 ? 1 : 2;
+      const playerObj: OnlineRoomPlayer = {
+        uid: myUid,
+        username: cleanName,
+        tag: cleanTag,
+        heroId: safeHero(params.heroId),
+        team: existingIdx >= 0 ? entry.players[existingIdx].team : nextTeam,
+        rp: Math.max(0, Math.min(999999, Math.round(params.rp || 0))),
+        ready: false,
+        isHost: entry.room.hostUid === myUid,
+        x: 400,
+        y: 300,
+        vx: 0,
+        vy: 0,
+        aimAngle: 0,
+        facing: 1,
+        hp: 100,
+        maxHp: 100,
+        shieldHp: 0,
+        alive: true,
+        pose: 'idle',
+        kills: 0,
+        deaths: 0,
+        primaryHeld: false,
+        sigSeq: 0,
+        ultSeq: 0,
+        dashSeq: 0,
+      };
+      if (existingIdx >= 0) entry.players[existingIdx] = playerObj;
+      else entry.players.push(playerObj);
+      entry.room.playerCount = entry.players.length;
+      this.writeLocalRooms(allRooms);
+
+      this.isLocalMode = true;
+      this.roomCode = code;
+      this.roomDoc = entry.room;
+      this.isHost = entry.room.hostUid === myUid;
+      this.lastGameLaunchSeed = -1;
+      this.playersMap.clear();
+      this.attachLocalChannel(code);
+      this.applyPlayersSnapshot(entry.players, myUid);
+      this.notifyRoomChanged();
+      this.statusText = `Connected to Local Room ${code} (same-browser mode).`;
+      this.emit();
+      return true;
+    }
 
     try {
       const { error: rpcErr } = await supabase.rpc('join_online_room', {
@@ -792,13 +971,31 @@ export class OnlineRoomManager {
     teamSize?: TeamSize;
     mapTheme?: MapThemeId;
   }): Promise<void> {
-    const supabase = tryGetSupabase();
-    if (!supabase || !this.roomCode || !this.roomDoc || !this.isHost) return;
-
+    if (!this.roomCode || !this.roomDoc || !this.isHost) return;
     const nextMode = patch.mode ?? this.roomDoc.mode;
     const nextTeamSize = patch.teamSize ?? this.roomDoc.teamSize;
     const nextMap = patch.mapTheme ?? this.roomDoc.mapTheme;
     const maxPlayers = getMultiplayerMaxPlayers(nextMode, nextTeamSize);
+
+    if (this.isLocalMode) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[this.roomCode];
+      if (!entry) return;
+      entry.room = {
+        ...entry.room,
+        mode: nextMode,
+        teamSize: nextTeamSize,
+        mapTheme: nextMap,
+        maxPlayers,
+      };
+      this.writeLocalRooms(allRooms);
+      this.roomDoc = entry.room;
+      this.notifyRoomChanged();
+      this.emit();
+      return;
+    }
+    const supabase = tryGetSupabase();
+    if (!supabase) return;
 
     try {
       const { data, error } = await supabase
@@ -824,9 +1021,23 @@ export class OnlineRoomManager {
   }
 
   async updateMyHero(heroId: HeroId): Promise<void> {
-    const supabase = tryGetSupabase();
     const uid = this.getMyUid();
-    if (!supabase || !this.roomCode || !uid) return;
+    if (!this.roomCode || !uid) return;
+    if (this.isLocalMode) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[this.roomCode];
+      const pl = entry?.players.find((p) => p.uid === uid);
+      if (pl && entry) {
+        pl.heroId = safeHero(heroId);
+        this.writeLocalRooms(allRooms);
+        this.playersMap.set(pl.uid, { ...pl });
+        this.notifyRoomChanged();
+        this.emit();
+      }
+      return;
+    }
+    const supabase = tryGetSupabase();
+    if (!supabase) return;
     try {
       const { data, error } = await supabase
         .from('room_players')
@@ -847,12 +1058,27 @@ export class OnlineRoomManager {
   }
 
   async switchMyTeam(): Promise<void> {
-    const supabase = tryGetSupabase();
     const uid = this.getMyUid();
-    if (!supabase || !this.roomCode || !this.roomDoc || !uid) return;
+    if (!this.roomCode || !this.roomDoc || !uid) return;
     const me = this.playersMap.get(uid);
     if (!me) return;
     const nextTeam: TeamId = me.team === 1 ? 2 : 1;
+    if (this.isLocalMode) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[this.roomCode];
+      const pl = entry?.players.find((p) => p.uid === uid);
+      if (pl && entry) {
+        pl.team = nextTeam;
+        this.writeLocalRooms(allRooms);
+        this.playersMap.set(pl.uid, { ...pl });
+        this.syncVoiceSenders();
+        this.notifyRoomChanged();
+        this.emit();
+      }
+      return;
+    }
+    const supabase = tryGetSupabase();
+    if (!supabase) return;
     try {
       const { data, error } = await supabase
         .from('room_players')
@@ -874,11 +1100,25 @@ export class OnlineRoomManager {
   }
 
   async toggleMyReady(): Promise<void> {
-    const supabase = tryGetSupabase();
     const uid = this.getMyUid();
-    if (!supabase || !this.roomCode || !uid) return;
+    if (!this.roomCode || !uid) return;
     const me = this.playersMap.get(uid);
     if (!me) return;
+    if (this.isLocalMode) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[this.roomCode];
+      const pl = entry?.players.find((p) => p.uid === uid);
+      if (pl && entry) {
+        pl.ready = !me.ready;
+        this.writeLocalRooms(allRooms);
+        this.playersMap.set(pl.uid, { ...pl });
+        this.notifyRoomChanged();
+        this.emit();
+      }
+      return;
+    }
+    const supabase = tryGetSupabase();
+    if (!supabase) return;
     try {
       const { data, error } = await supabase
         .from('room_players')
@@ -899,9 +1139,20 @@ export class OnlineRoomManager {
   }
 
   async startMatchAsHost(): Promise<void> {
-    const supabase = tryGetSupabase();
-    if (!supabase || !this.roomCode || !this.roomDoc || !this.isHost) return;
+    if (!this.roomCode || !this.roomDoc || !this.isHost) return;
     const seed = Math.floor(Math.random() * 900000) + 1000;
+    if (this.isLocalMode) {
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[this.roomCode];
+      if (!entry) return;
+      entry.room = { ...entry.room, status: 'playing', seed };
+      this.writeLocalRooms(allRooms);
+      this.notifyRoomChanged();
+      this.handleRoomUpdate(entry.room, this.getMyUid());
+      return;
+    }
+    const supabase = tryGetSupabase();
+    if (!supabase) return;
     try {
       const { data, error } = await supabase
         .from('online_rooms')
@@ -1118,8 +1369,10 @@ export class OnlineRoomManager {
       this.pollTimer = null;
     }
 
+    const wasLocal = this.isLocalMode;
     this.notifyRoomChanged();
     this.detachRealtime();
+    this.detachLocalChannel();
 
     this.stopLocalMic();
     this.micError = '';
@@ -1152,18 +1405,38 @@ export class OnlineRoomManager {
     this.roomCode = '';
     this.roomDoc = null;
     this.isHost = false;
+    this.isLocalMode = false;
     this.lastGameLaunchSeed = -1;
     this.statusText = '';
     this.sigSeq = 0;
     this.ultSeq = 0;
     this.dashSeq = 0;
 
-    const supabase = tryGetSupabase();
-    if (code && supabase && getCurrentUser()) {
-      try {
-        await supabase.rpc('leave_online_room', { p_room_code: code });
-      } catch {
-        // Safe cleanup if room already closed
+    if (code && wasLocal) {
+      const uid = getCurrentUser()?.uid;
+      const allRooms = this.readLocalRooms();
+      const entry = allRooms[code];
+      if (entry && uid) {
+        entry.players = entry.players.filter((p) => p.uid !== uid);
+        if (entry.players.length === 0) {
+          delete allRooms[code];
+        } else {
+          entry.room.hostUid = entry.players[0].uid;
+          entry.room.playerCount = entry.players.length;
+          entry.players.forEach((p, idx) => {
+            p.isHost = idx === 0;
+          });
+        }
+        this.writeLocalRooms(allRooms);
+      }
+    } else {
+      const supabase = tryGetSupabase();
+      if (code && supabase && getCurrentUser()) {
+        try {
+          await supabase.rpc('leave_online_room', { p_room_code: code });
+        } catch {
+          // Safe cleanup if room already closed
+        }
       }
     }
 

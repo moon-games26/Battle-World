@@ -51,9 +51,9 @@ function DynamicMoveJoystick({
     }
     const base = baseRef.current;
     if (base) {
-      base.style.borderColor = active ? accent : 'rgba(255,255,255,0.22)';
-      base.style.backgroundColor = active ? 'rgba(11,17,32,0.82)' : 'rgba(11,17,32,0.42)';
-      base.style.opacity = active ? '1' : '0.68';
+      base.style.borderColor = active ? accent : '#3c3a54';
+      base.style.backgroundColor = active ? 'rgba(14,8,23,0.88)' : 'rgba(14,8,23,0.52)';
+      base.style.opacity = active ? '1' : '0.78';
     }
   };
 
@@ -146,21 +146,21 @@ function DynamicMoveJoystick({
       >
         <div
           ref={baseRef}
-          className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0b1120]/42 border-[3px] border-white/22 flex items-center justify-center opacity-68 transition-opacity"
+          className="relative w-24 h-24 sm:w-28 sm:h-28 bg-[#0e0817]/52 border border-[#3c3a54] flex items-center justify-center opacity-78 transition-opacity"
         >
           <div
-            className="absolute inset-3 rounded-full border border-white/15 pointer-events-none"
+            className="absolute inset-3 border border-dashed border-[#2de2e6]/35 pointer-events-none"
             aria-hidden="true"
           />
           <div
             ref={knobRef}
-            className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border-[3px] border-[#0c0b16] flex items-center justify-center will-change-transform pointer-events-none"
+            className="w-10 h-10 sm:w-12 sm:h-12 border border-[#0e0817] flex items-center justify-center will-change-transform pointer-events-none"
             style={{ backgroundColor: accent }}
           >
-            <Move className="w-4 h-4 text-[#0c0b16]" />
+            <Move className="w-4 h-4 text-[#0e0817]" />
           </div>
         </div>
-        <span className="text-[9px] font-bold uppercase tracking-wider text-white/75 comic-text-stroke-sm">
+        <span className="font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#eef2f6]/80">
           Move / Fly
         </span>
       </div>
@@ -191,8 +191,8 @@ function VirtualJoystick({
     }
     const base = baseRef.current;
     if (base) {
-      base.style.borderColor = active ? accent : '#0c0b16';
-      base.style.backgroundColor = active ? 'rgba(11,17,32,0.82)' : 'rgba(11,17,32,0.58)';
+      base.style.borderColor = active ? accent : '#3c3a54';
+      base.style.backgroundColor = active ? 'rgba(14,8,23,0.88)' : 'rgba(14,8,23,0.62)';
     }
   };
 
@@ -225,7 +225,7 @@ function VirtualJoystick({
         ref={baseRef}
         role="application"
         aria-label={label}
-        className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0b1120]/58 border-[3px] border-[#0c0b16] flex items-center justify-center touch-none select-none pointer-events-auto transition-colors"
+        className="relative w-24 h-24 sm:w-28 sm:h-28 bg-[#0e0817]/62 border border-[#3c3a54] flex items-center justify-center touch-none select-none pointer-events-auto transition-colors"
         onPointerDown={(e) => {
           e.preventDefault();
           try {
@@ -248,22 +248,22 @@ function VirtualJoystick({
         onLostPointerCapture={reset}
       >
         <div
-          className="absolute inset-3 rounded-full border border-white/15 pointer-events-none"
+          className="absolute inset-3 border border-dashed border-[#ff8c6b]/35 pointer-events-none"
           aria-hidden="true"
         />
         <div
           ref={knobRef}
-          className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border-[3px] border-[#0c0b16] flex items-center justify-center will-change-transform opacity-90 pointer-events-none"
+          className="w-10 h-10 sm:w-12 sm:h-12 border border-[#0e0817] flex items-center justify-center will-change-transform opacity-90 pointer-events-none"
           style={{ backgroundColor: accent }}
         >
           {icon === 'move' ? (
-            <Move className="w-4 h-4 text-[#0c0b16]" />
+            <Move className="w-4 h-4 text-[#0e0817]" />
           ) : (
-            <Crosshair className="w-4 h-4 text-[#0c0b16]" />
+            <Crosshair className="w-4 h-4 text-[#0e0817]" />
           )}
         </div>
       </div>
-      <span className="text-[9px] font-bold uppercase tracking-wider text-white/85 comic-text-stroke-sm">
+      <span className="font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#eef2f6]/85">
         {label}
       </span>
     </div>
@@ -284,11 +284,11 @@ export function TouchControls({
     <>
       {/* Left Half: Dynamic Floating Move & Fly Joystick */}
       <DynamicMoveJoystick
-        accent="#facc15"
+        accent="#f4c842"
         onChange={(nx, ny) => onUpdate({ moveX: nx, moveY: ny })}
       />
 
-      {/* Right Thumb: Compact Arc Ability Cluster + Aim & Fire Joystick */}
+      {/* Right Thumb: Sharp Arcade Ability Cluster + Aim & Fire Joystick */}
       <div className="fixed right-0 bottom-0 z-30 safe-area-touch flex items-end justify-end pointer-events-none">
         <div className="flex flex-col sm:flex-row items-end gap-2 sm:gap-3 pb-2">
           <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto">
@@ -300,12 +300,14 @@ export function TouchControls({
                 if (dashReady) pulseHaptic(8);
                 onAction('dash');
               }}
-              className={`w-12 h-12 sm:w-13 sm:h-13 rounded-xl border-[3px] border-[#0c0b16] comic-shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform ${
-                dashReady ? 'bg-slate-200 text-[#0c0b16]' : 'bg-[#0b1120]/82 text-slate-400'
+              className={`w-12 h-12 sm:w-13 sm:h-13 border flex flex-col items-center justify-center active:scale-95 transition-transform ${
+                dashReady
+                  ? 'bg-[#140c21] border-[#4de6c5] text-[#4de6c5]'
+                  : 'bg-[#0e0817]/85 border-[#3c3a54] text-[#8b88a8]'
               }`}
             >
               <Wind className="w-4 h-4" />
-              <span className="text-[8px] font-extrabold leading-none mt-0.5">
+              <span className="font-mono-num text-[8px] font-extrabold leading-none mt-0.5">
                 {dashReady ? 'DASH' : `${dashCd.toFixed(1)}`}
               </span>
             </button>
@@ -322,12 +324,14 @@ export function TouchControls({
               onPointerUp={() => onUpdate({ sigHeld: false })}
               onPointerCancel={() => onUpdate({ sigHeld: false })}
               onLostPointerCapture={() => onUpdate({ sigHeld: false })}
-              className={`w-13 h-13 sm:w-14 sm:h-14 rounded-xl border-[3px] border-[#0c0b16] comic-shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform ${
-                sigReady ? 'bg-sky-400 text-[#0c0b16]' : 'bg-[#0b1120]/82 text-slate-400'
+              className={`w-13 h-13 sm:w-14 sm:h-14 border flex flex-col items-center justify-center active:scale-95 transition-transform ${
+                sigReady
+                  ? 'bg-[#1b334f] border-[#2de2e6] text-[#2de2e6]'
+                  : 'bg-[#0e0817]/85 border-[#3c3a54] text-[#8b88a8]'
               }`}
             >
               <Sparkles className="w-4 h-4" />
-              <span className="text-[8px] font-extrabold leading-none mt-0.5">
+              <span className="font-mono-num text-[8px] font-extrabold leading-none mt-0.5">
                 {sigReady ? 'SKILL' : `${sigCd.toFixed(1)}`}
               </span>
             </button>
@@ -340,14 +344,14 @@ export function TouchControls({
                 if (ultReady) pulseHaptic(24);
                 onAction('ult');
               }}
-              className={`w-14 h-14 sm:w-15 sm:h-15 rounded-xl border-[3px] border-[#0c0b16] comic-shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform ${
+              className={`w-14 h-14 sm:w-15 sm:h-15 border flex flex-col items-center justify-center active:scale-95 transition-transform ${
                 ultReady
-                  ? 'bg-[#facc15] text-[#0c0b16] animate-pulse'
-                  : 'bg-[#0b1120]/82 text-amber-300'
+                  ? 'bg-[#f4c842] border-[#f4c842] text-[#0e0817] animate-pulse'
+                  : 'bg-[#0e0817]/85 border-[#f4c842]/50 text-[#f4c842]'
               }`}
             >
               <Flame className="w-5 h-5" />
-              <span className="text-[9px] font-extrabold leading-none mt-0.5">
+              <span className="font-mono-num text-[9px] font-extrabold leading-none mt-0.5">
                 {ultReady ? 'ULT!' : `${ultCharge}%`}
               </span>
             </button>
@@ -355,7 +359,7 @@ export function TouchControls({
 
           <VirtualJoystick
             label="Aim & Fire"
-            accent="#ef4444"
+            accent="#ff8c6b"
             icon="aim"
             onChange={(nx, ny, active) => {
               onUpdate({

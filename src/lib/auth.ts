@@ -1,4 +1,11 @@
 import type { User } from '@supabase/supabase-js';
+import {
+  localGetSession,
+  localLoginAccount,
+  localRegisterAccount,
+  localSignInGuest,
+  localSignOut,
+} from './localBackend';
 import { getSupabase, getSupabaseConfigIssue, isSupabaseConfigured, tryGetSupabase } from './supabase';
 
 export interface AuthUser {
@@ -104,9 +111,9 @@ export function subscribeAuth(listener: AuthListener): () => void {
 export async function fetchSessionUser(): Promise<AuthUser | null> {
   const supabase = tryGetSupabase();
   if (!supabase) {
-    currentUser = null;
+    currentUser = localGetSession();
     emitAuth();
-    return null;
+    return currentUser;
   }
   ensureAuthListener();
   try {
@@ -127,6 +134,12 @@ export async function fetchSessionUser(): Promise<AuthUser | null> {
 }
 
 export async function signInAsGuest(nickname: string): Promise<AuthUser> {
+  if (!isSupabaseConfigured) {
+    const guest = localSignInGuest(nickname);
+    currentUser = guest;
+    emitAuth();
+    return guest;
+  }
   const supabase = getSupabase();
   ensureAuthListener();
   const cleanName = nickname.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'GuestHero';
@@ -164,6 +177,12 @@ export async function registerAccount(params: {
   email: string;
   password: string;
 }): Promise<{ user: AuthUser; needsEmailConfirm: boolean }> {
+  if (!isSupabaseConfigured) {
+    const localUser = await localRegisterAccount(params);
+    currentUser = localUser;
+    emitAuth();
+    return { user: localUser, needsEmailConfirm: false };
+  }
   const supabase = getSupabase();
   ensureAuthListener();
 
@@ -210,6 +229,12 @@ export async function loginAccount(params: {
   email: string;
   password: string;
 }): Promise<AuthUser> {
+  if (!isSupabaseConfigured) {
+    const localUser = await localLoginAccount(params);
+    currentUser = localUser;
+    emitAuth();
+    return localUser;
+  }
   const supabase = getSupabase();
   ensureAuthListener();
 
@@ -240,6 +265,8 @@ export async function signOutAccount(): Promise<void> {
     } catch {
       // Always clear local session state cleanly
     }
+  } else {
+    localSignOut();
   }
   currentUser = null;
   emitAuth();

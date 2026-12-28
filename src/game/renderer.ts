@@ -1,19 +1,24 @@
 import {
   getMapTheme,
-  getPlatformBottomY,
   getPlatformSurfaceY,
 } from './arena';
 import { drawHeroCharacter } from './characterArt';
 import { getHero } from './heroes';
 import type {
-  DestructibleProp,
   Fighter,
   GameState,
   HeroId,
-  Platform,
   SimEvent,
 } from './types';
-import { drawParallaxBackdrop } from './worldArt';
+import {
+  drawEnergyRiftPixelArt,
+  drawJumpPadPixelArt,
+  drawLanternPixelArt,
+  drawParallaxBackdrop,
+  drawPlatformPixelArt,
+  drawPropPixelArt,
+  drawWindCurrentPixelArt,
+} from './worldArt';
 
 interface Particle {
   active: boolean;
@@ -548,192 +553,34 @@ export class CanvasRenderer {
 
     // --- Wind Currents (Hidden Leaf Rooftops) ---
     for (const wc of state.arena.windCurrents) {
-      ctx.save();
-      const isUp = Math.abs(wc.fy) > Math.abs(wc.fx);
-      const grad = isUp
-        ? ctx.createLinearGradient(wc.x, wc.y + wc.h, wc.x, wc.y)
-        : ctx.createLinearGradient(wc.x, wc.y, wc.x + wc.w, wc.y);
-      grad.addColorStop(0, 'rgba(34, 197, 94, 0.04)');
-      grad.addColorStop(0.5, 'rgba(74, 222, 128, 0.14)');
-      grad.addColorStop(1, 'rgba(134, 239, 172, 0.03)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(wc.x, wc.y, wc.w, wc.h);
-
-      // Soft pulsing border wind rails
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
-      if (isUp) {
-        ctx.fillRect(wc.x, wc.y, 2, wc.h);
-        ctx.fillRect(wc.x + wc.w - 2, wc.y, 2, wc.h);
-      }
-
-      // Animated wind streak ribbons + drifting jade leaves
-      for (let i = 0; i < 9; i++) {
-        if (isUp) {
-          const sy = wc.y + wc.h - ((t * (250 + (i % 3) * 65) + i * 94) % wc.h);
-          const sway = Math.sin(t * 5 + i * 1.4) * 8;
-          const sx = wc.x + 14 + (i % 4) * ((wc.w - 28) / 3) + sway;
-          ctx.fillStyle = i % 2 === 0 ? 'rgba(167, 243, 208, 0.62)' : 'rgba(74, 222, 128, 0.48)';
-          ctx.fillRect(Math.floor(sx), Math.floor(sy), 3, 34);
-          if (i % 3 === 0) {
-            ctx.fillStyle = '#86efac';
-            ctx.fillRect(Math.floor(sx - 5), Math.floor(sy + 14), 6, 4);
-          }
-        } else {
-          const sx = wc.x + ((t * (380 + (i % 3) * 60) + i * 125) % wc.w);
-          const sy = wc.y + 18 + (i % 4) * 24 + Math.sin(t * 4 + i) * 5;
-          ctx.fillStyle = 'rgba(167, 243, 208, 0.56)';
-          ctx.fillRect(Math.floor(sx), Math.floor(sy), 44, 3);
-        }
-      }
-      ctx.restore();
+      drawWindCurrentPixelArt(ctx, wc, t);
     }
 
     // --- Energy Rifts (Hyperbolic Wasteland) ---
     for (const rift of state.arena.energyRifts) {
-      ctx.save();
-      ctx.translate(rift.x, rift.y);
-      const pulse = 1 + Math.sin(t * 7) * 0.08;
-      // Outer mystic glow halo
-      ctx.fillStyle = rift.color;
-      ctx.globalAlpha = 0.16;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 44 * pulse, 62 * pulse, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Rotating segmented outer rune ring (avoids heavy setLineDash software stalls)
-      ctx.globalAlpha = 0.88;
-      ctx.strokeStyle = rift.color;
-      ctx.lineWidth = 4;
-      const segs = 10;
-      for (let s = 0; s < segs; s++) {
-        const a0 = t * 1.4 + (s / segs) * Math.PI * 2;
-        const a1 = a0 + (Math.PI * 2) / segs * 0.62;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 32, 48, 0, a0, a1);
-        ctx.stroke();
-      }
-      // Dark void center core
-      ctx.fillStyle = '#090918';
-      ctx.globalAlpha = 0.72;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 20, 33, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Crisp white inner rim
-      ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 18 + Math.sin(t * 10) * 2, 31, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      // Orbiting pixel sparkles
-      ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 4; i++) {
-        const a = t * 3.4 + (i * Math.PI) / 2;
-        ctx.fillRect(Math.round(Math.cos(a) * 28 - 2), Math.round(Math.sin(a) * 42 - 2), 4, 4);
-      }
-      ctx.restore();
+      drawEnergyRiftPixelArt(ctx, rift, t);
     }
 
     // --- True Sloped, Peaked Gable & Jagged Platforms ---
     for (const pl of state.arena.platforms) {
       if (pl.destroyed) continue;
-      this.drawPlatform(ctx, pl, theme, t);
+      drawPlatformPixelArt(ctx, pl, theme, t);
     }
 
     // --- Hanging Sway Lanterns (Hidden Leaf) ---
     for (const lan of state.arena.lanterns) {
-      const lx = lan.x + Math.sin(lan.angle) * lan.len;
-      const ly = lan.y + Math.cos(lan.angle) * lan.len;
-
-      // Soft warm radial light pool behind lantern
-      ctx.save();
-      ctx.fillStyle = lan.color;
-      ctx.globalAlpha = 0.12 + Math.sin(t * 4 + lan.x) * 0.02;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 42, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.25;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Anchor rope
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(lan.x, lan.y);
-      ctx.lineTo(lx, ly - 10);
-      ctx.stroke();
-
-      // Traditional paper lantern body with dark top/bottom caps & tassel
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(Math.round(lx - 9), Math.round(ly - 11), 18, 22);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(Math.round(lx - 7), Math.round(ly - 10), 14, 3);
-      ctx.fillRect(Math.round(lx - 7), Math.round(ly + 7), 14, 3);
-      ctx.fillStyle = lan.color;
-      ctx.fillRect(Math.round(lx - 7), Math.round(ly - 7), 14, 14);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(Math.round(lx - 4), Math.round(ly - 4), 8, 8);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(Math.round(lx - 2), Math.round(ly - 2), 4, 4);
-      // Hanging tassel
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(Math.round(lx - 1), Math.round(ly + 10), 2, 6);
+      drawLanternPixelArt(ctx, lan, t);
     }
 
     // --- Jump Pads (Animated Arc Launchers) ---
     for (const jp of state.arena.jumpPads) {
-      const activePulse = jp.cooldown > 0 ? 1 : 0.65 + Math.sin(t * 9) * 0.35;
-      const bounce = jp.cooldown > 0 ? -4 : 0;
-      const lift = Math.sin(t * 8) * 3;
-      const cx = jp.x + jp.w / 2;
-
-      // Soft fading cyan launch column glow
-      ctx.save();
-      const colGrad = ctx.createLinearGradient(0, jp.y, 0, jp.y - 44);
-      colGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.24 * activePulse).toFixed(3)})`);
-      colGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = colGrad;
-      ctx.fillRect(jp.x + 6, jp.y - 44, jp.w - 12, 44);
-      ctx.restore();
-
-      // Trapezoid metallic housing with extended base skirt to seat flush on sloped ledges
-      ctx.fillStyle = '#0c0b16';
-      ctx.beginPath();
-      ctx.moveTo(jp.x - 5, jp.y + jp.h + 7);
-      ctx.lineTo(jp.x + 4, jp.y - 3 + bounce);
-      ctx.lineTo(jp.x + jp.w - 4, jp.y - 3 + bounce);
-      ctx.lineTo(jp.x + jp.w + 5, jp.y + jp.h + 7);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(jp.x + 3, jp.y + 1 + bounce, jp.w - 6, jp.h + 3);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(jp.x + 8, jp.y - 1 + bounce, jp.w - 16, 5);
-      ctx.fillStyle = '#e0f2fe';
-      ctx.fillRect(jp.x + 14, jp.y - 1 + bounce, jp.w - 28, 2);
-
-      // Rising animated chevrons
-      ctx.strokeStyle = jp.cooldown > 0 ? '#facc15' : '#7dd3fc';
-      ctx.lineWidth = 3;
-      for (let i = 0; i < 2; i++) {
-        const cy = jp.y - 12 - i * 11 + lift;
-        ctx.globalAlpha = (i === 0 ? 0.85 : 0.45) * activePulse;
-        ctx.beginPath();
-        ctx.moveTo(cx - 14 + i * 3, cy + 5);
-        ctx.lineTo(cx, cy - 2);
-        ctx.lineTo(cx + 14 - i * 3, cy + 5);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+      drawJumpPadPixelArt(ctx, jp, t);
     }
 
     // --- Hand-Crafted Destructible Props ---
     for (const pr of state.arena.props) {
       if (pr.destroyed) continue;
-      this.drawProp(ctx, pr, t);
+      drawPropPixelArt(ctx, pr, t);
     }
 
     // --- Energy Core Control Zone (King of the Hill) ---
@@ -750,15 +597,12 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 5;
+      ctx.fillStyle = col;
       ctx.globalAlpha = 0.8 + Math.sin(c.capturePulse) * 0.16;
-      ctx.setLineDash([16, 10]);
-      ctx.lineDashOffset = -t * 30;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      for (let i = 0; i < 20; i++) {
+        const a = t * 0.5 + (i * Math.PI * 2) / 20;
+        ctx.fillRect(Math.round(c.x + Math.cos(a) * c.radius - 3), Math.round(c.y + Math.sin(a) * c.radius - 3), 6, 6);
+      }
       // Inner subtle compass ring
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.4;
@@ -795,13 +639,12 @@ export class CanvasRenderer {
       ctx.ellipse(pk.x, pk.y + 18, Math.max(6, 11 - bob * 0.4), 3, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Soft pulsing halo
+      // Crisp pixel telemetry ticks (avoids setLineDash software stalls)
       ctx.fillStyle = col;
-      ctx.globalAlpha = 0.18 + Math.sin(t * 6 + pk.bobPhase) * 0.08;
-      ctx.beginPath();
-      ctx.arc(pk.x, py, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      for (let i = 0; i < 8; i++) {
+        const a = t * 1.4 + (i * Math.PI) / 4;
+        ctx.fillRect(Math.round(pk.x + Math.cos(a) * 21 - 1), Math.round(py + Math.sin(a) * 21 - 1), 3, 3);
+      }
 
       if (pk.kind === 'medkit') {
         ctx.fillStyle = '#0c0b16';
@@ -937,43 +780,40 @@ export class CanvasRenderer {
         }
       }
 
-      // Crisp ground halo ring + subtle spotlight aura so YOU & allies pop instantly
+      // Crisp diegetic dashed orbital telemetry ring matching HeroStage in lobby
       ctx.save();
       if (isMe) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
-        ctx.beginPath();
-        ctx.arc(f.x, f.y - 2, 34 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#0c0b16';
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#0e0817';
+        ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.ellipse(f.x, footY, 24 * pulse, 7, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#f4c842';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.ellipse(f.x, footY, 24 * pulse, 7, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(Math.round(f.x - 16), Math.round(footY - 2), 32, 3);
+        ctx.fillStyle = 'rgba(45, 226, 230, 0.58)';
+        for (let i = 0; i < 12; i++) {
+          const a = t * 1.1 + (i * Math.PI) / 6;
+          ctx.fillRect(Math.round(f.x + Math.cos(a) * 34 * pulse - 1), Math.round(f.y - 2 + Math.sin(a) * 34 * pulse - 1), 3, 3);
+        }
+        ctx.fillStyle = '#f4c842';
+        ctx.fillRect(Math.round(f.x - 14), Math.round(footY - 1), 28, 2);
       } else if (isP2 || isAlly) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.11)';
-        ctx.beginPath();
-        ctx.arc(f.x, f.y - 2, isP2 ? 30 : 28, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#0c0b16';
+        ctx.strokeStyle = '#0e0817';
         ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.ellipse(f.x, footY, isP2 ? 22 : 20, 6, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#2de2e6';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.ellipse(f.x, footY, isP2 ? 22 : 20, 6, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else if (f.team > 0 || state.mode === 'boss') {
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = 'rgba(255, 140, 107, 0.78)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.ellipse(f.x, footY, 17, 5, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -1008,7 +848,7 @@ export class CanvasRenderer {
       // Overhead crisp pixel badge + trailing HP bar
       const by = f.y - (f.isBoss ? 72 : 49);
       const bob = Math.round(Math.sin(t * 6) * 2);
-      const drawBadge = (label: string, accent: string, bg = '#0c0b16', yPos = by - 14) => {
+      const drawBadge = (label: string, accent: string, bg = '#0e0817', yPos = by - 14) => {
         ctx.font = 'bold 10px "Silkscreen", monospace';
         const tw = Math.ceil(ctx.measureText(label).width);
         const pw = tw + 10;
@@ -1018,35 +858,32 @@ export class CanvasRenderer {
         ctx.fillStyle = bg;
         ctx.fillRect(bx, iy, pw, ph);
         ctx.strokeStyle = accent;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.strokeRect(bx, iy, pw, ph);
         ctx.textAlign = 'center';
         ctx.fillStyle = accent;
         ctx.fillText(label, Math.round(f.x), iy + 11);
-        ctx.fillStyle = accent;
-        ctx.beginPath();
-        ctx.moveTo(f.x - 4, iy + ph + 1);
-        ctx.lineTo(f.x + 4, iy + ph + 1);
-        ctx.lineTo(f.x, iy + ph + 5);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillRect(Math.round(f.x - 2), iy + ph + 1, 4, 3);
       };
 
       const bw = f.isBoss ? 92 : isMe ? 52 : 46;
       const barCol = isMe
-        ? '#facc15'
+        ? '#f4c842'
         : isP2 || isAlly
-          ? '#38bdf8'
+          ? '#2de2e6'
           : f.isBoss
-            ? '#22c55e'
-            : '#ef4444';
+            ? '#4de6c5'
+            : '#ff8c6b';
 
-      ctx.fillStyle = '#0c0b16';
+      ctx.fillStyle = '#0e0817';
       ctx.fillRect(Math.round(f.x - bw / 2 - 2), Math.round(by - 2), bw + 4, isMe ? 9 : 8);
-      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#3c3a54';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(f.x - bw / 2 - 2), Math.round(by - 2), bw + 4, isMe ? 9 : 8);
+      ctx.fillStyle = '#160d24';
       ctx.fillRect(Math.round(f.x - bw / 2), Math.round(by), bw, isMe ? 5 : 4);
       // Ghost trailing damage fill on overhead bars
-      ctx.fillStyle = '#fef3c7';
+      ctx.fillStyle = '#eef2f6';
       ctx.fillRect(
         Math.round(f.x - bw / 2),
         Math.round(by),
@@ -1066,17 +903,17 @@ export class CanvasRenderer {
         f.name.length > 14 ? `${f.name.slice(0, 13)}…` : f.name;
 
       if (isMe && !state.demoMode) {
-        drawBadge(`YOU · ${shortName}`, '#facc15', '#0c0b16', by - 24 + bob);
+        drawBadge(`YOU · ${shortName}`, '#f4c842', '#0e0817', by - 24 + bob);
       } else if (isP2) {
-        drawBadge(`P2 · ${shortName}`, '#38bdf8', '#0c0b16', by - 24 + bob);
+        drawBadge(`P2 · ${shortName}`, '#2de2e6', '#0e0817', by - 24 + bob);
       } else if (isAlly) {
-        drawBadge(f.isClone ? 'CLONE' : shortName, '#38bdf8', '#0b192c', by - 22);
+        drawBadge(f.isClone ? 'CLONE' : shortName, '#2de2e6', '#0e0817', by - 22);
       } else if (f.isBoss) {
-        drawBadge('DOOM BOSS', '#4ade80', '#0c0b16', by - 22);
+        drawBadge('DOOM BOSS', '#4de6c5', '#0e0817', by - 22);
       } else if (f.isClone) {
-        drawBadge('CLONE', '#f87171', '#0c0b16', by - 20);
+        drawBadge('CLONE', '#ff8c6b', '#0e0817', by - 20);
       } else if (showName) {
-        drawBadge(shortName, '#f8fafc', '#1e1b2e', by - 21);
+        drawBadge(shortName, '#eef2f6', '#0e0817', by - 21);
       }
 
       if (f.ultChargeUpTimer > 0) {
@@ -1317,418 +1154,7 @@ export class CanvasRenderer {
     ctx.globalAlpha = 1;
   }
 
-  /**
-   * Renders true sloped, peaked gable, arched glass, and jagged island pixel-art terrain
-   * synced 1-to-1 with `getPlatformSurfaceY` and `getPlatformBottomY`.
-   */
-  private drawPlatform(
-    ctx: CanvasRenderingContext2D,
-    pl: Platform,
-    theme: ReturnType<typeof getMapTheme>,
-    time: number
-  ): void {
-    const steps = Math.max(6, Math.min(28, Math.ceil(pl.w / 32)));
-    const topPts: { x: number; y: number }[] = [];
-    const botPts: { x: number; y: number }[] = [];
 
-    for (let i = 0; i <= steps; i++) {
-      const x = pl.x + (pl.w * i) / steps;
-      topPts.push({ x, y: getPlatformSurfaceY(pl, x, time) });
-      botPts.push({ x, y: getPlatformBottomY(pl, x, time) });
-    }
-
-    const traceBody = () => {
-      ctx.beginPath();
-      ctx.moveTo(topPts[0].x, topPts[0].y);
-      for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
-      for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i].x, botPts[i].y);
-      ctx.closePath();
-    };
-
-    // --- Glass Skybridge (Stark Tower) ---
-    if (pl.kind === 'glass_bridge') {
-      ctx.save();
-      traceBody();
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
-      ctx.fill();
-
-      // Specular glass sheen top line
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 1) : ctx.lineTo(pt.x, pt.y + 1)));
-      ctx.stroke();
-
-      // Diagonal glass panel glint ticks
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 3;
-      for (let gx = pl.x + 28; gx < pl.x + pl.w - 22; gx += 52) {
-        const ty = getPlatformSurfaceY(pl, gx, time);
-        const by = getPlatformBottomY(pl, gx, time);
-        ctx.beginPath();
-        ctx.moveTo(gx, ty + 3);
-        ctx.lineTo(gx - 8, by - 3);
-        ctx.stroke();
-      }
-      // Shatter crack webs when damaged
-      if (pl.hp !== undefined && pl.maxHp && pl.hp < pl.maxHp * 0.7) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        for (const frac of [0.33, 0.66]) {
-          const cx = pl.x + pl.w * frac;
-          const cy = getPlatformSurfaceY(pl, cx, time);
-          ctx.beginPath();
-          ctx.moveTo(cx - 10, cy + 1);
-          ctx.lineTo(cx + 2, cy + 9);
-          ctx.lineTo(cx + 12, cy + pl.h - 2);
-          ctx.moveTo(cx + 2, cy + 9);
-          ctx.lineTo(cx - 6, cy + pl.h - 2);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-      return;
-    }
-
-    // --- Shinobi Wire Walkway (Hidden Leaf) ---
-    if (pl.kind === 'oneway' && pl.h <= 14) {
-      ctx.save();
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 3) : ctx.lineTo(pt.x, pt.y + 3)));
-      ctx.stroke();
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 8]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-      return;
-    }
-
-    ctx.save();
-    // 1. Crisp comic ink outer outline & solid body fill
-    traceBody();
-    ctx.strokeStyle = '#0c0b16';
-    ctx.lineWidth = 6;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.fillStyle = theme.platformBody;
-    ctx.fill();
-
-    // Clip interior architectural detail cleanly to exact slope polygon
-    ctx.save();
-    traceBody();
-    ctx.clip();
-
-    if (theme.id === 'stark_tower') {
-      // Dark steel under-truss cross bracing & riveted panel seams
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.58)';
-      ctx.lineWidth = 3;
-      const cell = 44;
-      for (let rx = pl.x; rx < pl.x + pl.w; rx += cell) {
-        const ty = getPlatformSurfaceY(pl, rx, time);
-        const by = getPlatformBottomY(pl, rx, time);
-        ctx.beginPath();
-        ctx.moveTo(rx, ty + 10);
-        ctx.lineTo(rx, by);
-        ctx.moveTo(rx, ty + 10);
-        ctx.lineTo(rx + cell, by);
-        ctx.stroke();
-        // Rivet highlights
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
-        ctx.fillRect(Math.round(rx + 6), Math.round(ty + 18), 3, 3);
-      }
-      // Subtle cyan under-lit deck strip on floating girders
-      if (pl.h <= 46) {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        botPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y - 3) : ctx.lineTo(pt.x, pt.y - 3)));
-        ctx.stroke();
-      }
-    } else if (theme.id === 'hyperbolic_wasteland') {
-      // Layered geological sandstone strata bands & shaded rock facets
-      const strataCols = ['#a8a29e', '#57534e', '#44403c'];
-      strataCols.forEach((sc, sIdx) => {
-        ctx.strokeStyle = sc;
-        ctx.lineWidth = 6 + sIdx * 2;
-        ctx.beginPath();
-        topPts.forEach((pt, i) => {
-          const sy = pt.y + 17 + sIdx * 20 + Math.sin(i * 1.3 + sIdx) * 3;
-          if (i === 0) ctx.moveTo(pt.x, sy);
-          else ctx.lineTo(pt.x, sy);
-        });
-        ctx.stroke();
-      });
-      // Vertical cliff crack hatching
-      ctx.fillStyle = 'rgba(12, 11, 22, 0.25)';
-      for (let cx = pl.x + 32; cx < pl.x + pl.w - 16; cx += 54) {
-        const ty = getPlatformSurfaceY(pl, cx, time);
-        const by = getPlatformBottomY(pl, cx, time);
-        ctx.fillRect(Math.round(cx), Math.round(ty + 14), 3, Math.round(by - ty - 18));
-      }
-    } else {
-      // Hidden Leaf dark timber rafters & warm slatted wood siding
-      ctx.fillStyle = 'rgba(12, 11, 22, 0.36)';
-      for (let tx = pl.x + 20; tx < pl.x + pl.w - 8; tx += 36) {
-        const ty = getPlatformSurfaceY(pl, tx, time);
-        const by = getPlatformBottomY(pl, tx, time);
-        ctx.fillRect(Math.round(tx), Math.round(ty + 14), 4, Math.round(by - ty));
-      }
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      botPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y - 3) : ctx.lineTo(pt.x, pt.y - 3)));
-      ctx.stroke();
-    }
-
-    // Top deck sloped cap stripe following exact surface curve
-    ctx.strokeStyle = theme.platformTop;
-    ctx.lineWidth = Math.min(18, Math.max(10, pl.h * 0.42));
-    ctx.beginPath();
-    topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 4) : ctx.lineTo(pt.x, pt.y + 4)));
-    ctx.stroke();
-
-    // Crisp specular edge highlight right on the walkable crest
-    ctx.strokeStyle =
-      theme.id === 'hyperbolic_wasteland'
-        ? '#ffffff'
-        : theme.id === 'hidden_leaf'
-          ? '#fca5a5'
-          : '#e2e8f0';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 1) : ctx.lineTo(pt.x, pt.y + 1)));
-    ctx.stroke();
-
-    // Accent trim rail below the top cap
-    ctx.strokeStyle = theme.platformTrim;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 13) : ctx.lineTo(pt.x, pt.y + 13)));
-    ctx.stroke();
-
-    ctx.restore(); // end clip
-
-    // Special architectural flourishes outside clip:
-    // 1) Exposed rebar hanging underneath jagged floating debris slabs (Stark Tower)
-    if (theme.id === 'stark_tower' && pl.jaggedBottom) {
-      ctx.fillStyle = '#f97316';
-      for (let i = 1; i < botPts.length; i += 2) {
-        const bp = botPts[i];
-        ctx.fillRect(Math.round(bp.x - 1), Math.round(bp.y - 2), 3, 12 + (i % 3) * 5);
-      }
-    }
-
-    // 2) Authentic Japanese upturned curved eaves & golden gable ridge ornament (Hidden Leaf)
-    if (pl.kind === 'roof') {
-      const lpt = topPts[0];
-      const rpt = topPts[topPts.length - 1];
-      // Upturned left & right eave horns
-      for (const [pt, dir] of [
-        [lpt, -1],
-        [rpt, 1],
-      ] as const) {
-        ctx.fillStyle = '#0c0b16';
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y - 2);
-        ctx.lineTo(pt.x + dir * 20, pt.y - 10);
-        ctx.lineTo(pt.x + dir * 16, pt.y + 9);
-        ctx.lineTo(pt.x, pt.y + 11);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#b91c1c';
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y);
-        ctx.lineTo(pt.x + dir * 15, pt.y - 6);
-        ctx.lineTo(pt.x + dir * 12, pt.y + 6);
-        ctx.lineTo(pt.x, pt.y + 8);
-        ctx.closePath();
-        ctx.fill();
-      }
-      // Golden ridge crest finial on peaked gable roofs
-      if (pl.peakHeight && pl.peakHeight > 12) {
-        const peakX = pl.x + pl.w * 0.5;
-        const peakY = getPlatformSurfaceY(pl, peakX, time);
-        ctx.fillStyle = '#0c0b16';
-        ctx.fillRect(Math.round(peakX - 9), Math.round(peakY - 12), 18, 12);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(Math.round(peakX - 6), Math.round(peakY - 9), 12, 8);
-        ctx.fillStyle = '#fef9c3';
-        ctx.fillRect(Math.round(peakX - 2), Math.round(peakY - 14), 4, 6);
-      }
-    }
-
-    ctx.restore();
-  }
-
-  private drawProp(ctx: CanvasRenderingContext2D, pr: DestructibleProp, t: number): void {
-    const cx = pr.x + pr.w / 2;
-    const dmgPct = pr.hp / pr.maxHp;
-
-    ctx.save();
-    if (pr.hitFlash > 0) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4);
-      ctx.restore();
-      return;
-    }
-
-    // Grounding skirt so flat-bottomed props seat flush on sloped roofs & canyon ledges
-    ctx.fillStyle = '#0c0b16';
-    ctx.fillRect(pr.x + 2, pr.y + pr.h - 2, pr.w - 4, 7);
-
-    if (pr.kind === 'boulder') {
-      // Faceted chiseled rock cluster
-      ctx.fillStyle = '#0c0b16';
-      ctx.beginPath();
-      ctx.moveTo(pr.x + 2, pr.y + pr.h);
-      ctx.lineTo(pr.x - 2, pr.y + pr.h * 0.48);
-      ctx.lineTo(pr.x + pr.w * 0.24, pr.y);
-      ctx.lineTo(pr.x + pr.w * 0.78, pr.y + 4);
-      ctx.lineTo(pr.x + pr.w + 2, pr.y + pr.h * 0.52);
-      ctx.lineTo(pr.x + pr.w - 4, pr.y + pr.h);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#78716c';
-      ctx.beginPath();
-      ctx.moveTo(pr.x + 5, pr.y + pr.h - 3);
-      ctx.lineTo(pr.x + 2, pr.y + pr.h * 0.48);
-      ctx.lineTo(pr.x + pr.w * 0.26, pr.y + 4);
-      ctx.lineTo(pr.x + pr.w * 0.75, pr.y + 7);
-      ctx.lineTo(pr.x + pr.w - 2, pr.y + pr.h * 0.52);
-      ctx.lineTo(pr.x + pr.w - 7, pr.y + pr.h - 3);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sunlit upper facet & deep shadow face
-      ctx.fillStyle = '#d6d3d1';
-      ctx.beginPath();
-      ctx.moveTo(pr.x + 5, pr.y + pr.h * 0.46);
-      ctx.lineTo(pr.x + pr.w * 0.26, pr.y + 4);
-      ctx.lineTo(pr.x + pr.w * 0.62, pr.y + 8);
-      ctx.lineTo(pr.x + pr.w * 0.4, pr.y + pr.h * 0.48);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#57534e';
-      ctx.beginPath();
-      ctx.moveTo(pr.x + pr.w * 0.58, pr.y + pr.h * 0.45);
-      ctx.lineTo(pr.x + pr.w - 2, pr.y + pr.h * 0.52);
-      ctx.lineTo(pr.x + pr.w - 7, pr.y + pr.h - 3);
-      ctx.lineTo(pr.x + pr.w * 0.48, pr.y + pr.h - 3);
-      ctx.closePath();
-      ctx.fill();
-    } else if (pr.kind === 'reactor_core') {
-      // Soft glowing blue aura behind Stark arc reactor pylon
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.beginPath();
-      ctx.arc(cx, pr.y + pr.h * 0.5, pr.w * 0.85, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
-      // Top & bottom metallic coil caps
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(pr.x + 2, pr.y + 2, pr.w - 4, 8);
-      ctx.fillRect(pr.x + 2, pr.y + pr.h - 10, pr.w - 4, 8);
-      // Pulsing energy plasma glass core
-      const glow = 0.72 + Math.sin(t * 8) * 0.25;
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(pr.x + 8, pr.y + 12, pr.w - 16, pr.h - 24);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.globalAlpha = glow;
-      ctx.fillRect(pr.x + 12, pr.y + 12, pr.w - 24, pr.h - 24);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(pr.x + 16, pr.y + 14, 6, pr.h - 28);
-      ctx.globalAlpha = 1;
-      // Copper coil rings
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(pr.x + 4, pr.y + 22, pr.w - 8, 4);
-      ctx.fillRect(pr.x + 4, pr.y + pr.h - 26, pr.w - 8, 4);
-    } else if (pr.kind === 'crate') {
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(pr.x - 3, pr.y - 3, pr.w + 6, pr.h + 6);
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(pr.x + 5, pr.y + 5, pr.w - 10, pr.h - 10);
-      // Diagonal cross-brace slat
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(pr.x + 4, pr.y + 4);
-      ctx.lineTo(pr.x + pr.w - 4, pr.y + pr.h - 4);
-      ctx.moveTo(pr.x + pr.w - 4, pr.y + 4);
-      ctx.lineTo(pr.x + 4, pr.y + pr.h - 4);
-      ctx.stroke();
-      // Iron corner brackets
-      ctx.fillStyle = '#334155';
-      for (const [bx, by] of [
-        [pr.x, pr.y],
-        [pr.x + pr.w - 8, pr.y],
-        [pr.x, pr.y + pr.h - 8],
-        [pr.x + pr.w - 8, pr.y + pr.h - 8],
-      ]) {
-        ctx.fillRect(bx, by, 8, 8);
-      }
-    } else if (pr.kind === 'lantern_post') {
-      // Warm glowing halo pool
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
-      ctx.beginPath();
-      ctx.arc(cx, pr.y + 20, 34, 0, Math.PI * 2);
-      ctx.fill();
-      // Dark timber shaft
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(cx - 6, pr.y + 18, 12, pr.h - 18);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(cx - 4, pr.y + 20, 8, pr.h - 20);
-      // Lantern box
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(pr.x, pr.y + 8, pr.w, 22);
-      ctx.fillStyle = '#fb923c';
-      ctx.fillRect(pr.x + 3, pr.y + 11, pr.w - 6, 16);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(pr.x + 7, pr.y + 14, pr.w - 14, 10);
-      // Traditional pitched wooden cap roof
-      ctx.fillStyle = '#0c0b16';
-      ctx.beginPath();
-      ctx.moveTo(pr.x - 8, pr.y + 10);
-      ctx.lineTo(cx, pr.y - 4);
-      ctx.lineTo(pr.x + pr.w + 8, pr.y + 10);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#b91c1c';
-      ctx.beginPath();
-      ctx.moveTo(pr.x - 4, pr.y + 9);
-      ctx.lineTo(cx, pr.y);
-      ctx.lineTo(pr.x + pr.w + 4, pr.y + 9);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Crisp damage crack overlay when prop < 65% HP
-    if (dmgPct < 0.65) {
-      ctx.strokeStyle = '#0c0b16';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - 8, pr.y + 6);
-      ctx.lineTo(cx + 2, pr.y + pr.h * 0.45);
-      ctx.lineTo(cx - 4, pr.y + pr.h - 10);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
 
   private drawSpeedLines(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     ctx.save();

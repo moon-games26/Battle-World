@@ -321,7 +321,20 @@ export async function syncOrCreateCloudProfile(
   displayNameHint: string | null,
   guestProfile: PlayerProfile
 ): Promise<PlayerProfile> {
-  const supabase = getSupabase();
+  const supabase = tryGetSupabase();
+  if (!supabase) {
+    const valid = validateUsername((displayNameHint || guestProfile.username || '').trim());
+    const chosenName = valid.ok ? valid.clean : guestProfile.username || 'AceBrawler';
+    const localProfile: PlayerProfile = {
+      ...guestProfile,
+      uid,
+      username: chosenName,
+      usernameLower: chosenName.toLowerCase(),
+      isCloudSynced: false,
+    };
+    saveLocalProfile(localProfile);
+    return localProfile;
+  }
 
   const { data: existing, error: fetchErr } = await supabase
     .from('profiles')
@@ -542,7 +555,7 @@ export async function persistMatchResultToCloud(
 
 export async function loadCloudMatches(uid: string): Promise<LocalMatchHistoryItem[]> {
   const supabase = tryGetSupabase();
-  if (!supabase) return [];
+  if (!supabase) return loadLocalMatches();
   const { data, error } = await supabase
     .from('match_records')
     .select('*')
@@ -557,7 +570,7 @@ export async function loadCloudMatches(uid: string): Promise<LocalMatchHistoryIt
 
 export async function loadCloudFriends(uid: string): Promise<FriendRecord[]> {
   const supabase = tryGetSupabase();
-  if (!supabase) return [];
+  if (!supabase) return loadLocalFriends();
 
   const { data: rows, error } = await supabase
     .from('friends')

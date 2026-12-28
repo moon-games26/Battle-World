@@ -105,7 +105,7 @@ export function useFullscreenLandscape() {
 }
 
 export function FullscreenButton({
-  className = 'w-9 h-9 bg-[#0b1120]/94 hover:bg-[#1e293b] border-[3px] border-[#0c0b16] comic-shadow-sm',
+  className = 'w-8 h-8 bg-[#0e0817] hover:bg-[#1b334f] border border-[#3c3a54] hover:border-[#2de2e6]',
 }: {
   className?: string;
 }) {
@@ -120,9 +120,9 @@ export function FullscreenButton({
         e.currentTarget.blur();
         void toggle();
       }}
-      className={`${className} flex items-center justify-center text-white rounded-lg cursor-pointer shrink-0 transition-transform active:scale-95`}
+      className={`${className} flex items-center justify-center text-[#eef2f6] rounded-none cursor-pointer shrink-0 active:translate-y-px`}
     >
-      {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+      {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
     </button>
   );
 }
@@ -138,15 +138,15 @@ export function MobileOrientationGate() {
   if (!isPortraitMobile || dismissed) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0b0f19] flex flex-col items-center justify-center p-6 text-center gap-5">
-      <div className="w-20 h-20 rounded-2xl bg-[#1e293b] border-[4px] border-[#facc15] comic-shadow flex items-center justify-center animate-pulse">
-        <RotateCw className="w-10 h-10 text-[#facc15]" />
+    <div className="fixed inset-0 z-50 bg-[#0e0817] flex flex-col items-center justify-center p-6 text-center gap-5">
+      <div className="w-20 h-20 bg-[#140c21] border border-[#f4c842] flex items-center justify-center">
+        <RotateCw className="w-9 h-9 text-[#f4c842]" />
       </div>
       <div className="space-y-2 max-w-xs">
-        <h2 className="font-display font-bold uppercase text-3xl text-[#facc15] comic-text-stroke-sm leading-none">
+        <h2 className="font-display font-bold uppercase text-2xl text-[#f4c842] pixel-hud-stroke leading-tight">
           Rotate to Landscape
         </h2>
-        <p className="text-sm text-slate-200 leading-relaxed">
+        <p className="font-pixel-body text-sm text-[#eef2f6] leading-relaxed">
           <strong>Battle-World</strong> plays best fullscreen in landscape mode with dual touch joysticks.
         </p>
       </div>
@@ -155,15 +155,15 @@ export function MobileOrientationGate() {
         onClick={() => {
           void enter();
         }}
-        className="w-full max-w-xs py-3.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg border-[4px] border-[#0c0b16] comic-shadow rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+        className="w-full max-w-xs py-3 arcade-cta font-display font-bold uppercase text-base flex items-center justify-center gap-2 cursor-pointer"
       >
-        <Maximize2 className="w-5 h-5" />
+        <Maximize2 className="w-4 h-4" />
         Fullscreen Landscape
       </button>
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        className="text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white cursor-pointer"
+        className="text-xs font-bold uppercase tracking-wider text-[#8b88a8] hover:text-[#eef2f6] cursor-pointer"
       >
         Continue in Portrait
       </button>

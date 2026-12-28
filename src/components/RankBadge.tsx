@@ -155,14 +155,7 @@ export function RankBadge({
       default:
         return (
           <>
-            <circle cx="24" cy="24" r="21" fill="url(#mythicHalo)" opacity="0.55" />
-            <defs>
-              <radialGradient id="mythicHalo" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#fef08a" />
-                <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <path d="M6 2L16 11L9 20L1 10Z" fill="#f97316" stroke="#0c0b16" strokeWidth="2.3" strokeLinejoin="round" />
+            <path d="M6 2L16 11L9 20L1 10Z" fill="#f97316" stroke="#0e0817" strokeWidth="2.3" strokeLinejoin="miter" />
             <path d="M42 2L32 11L39 20L47 10Z" fill="#f97316" stroke="#0c0b16" strokeWidth="2.3" strokeLinejoin="round" />
             <path d="M1 22L12 18L11 33L3 30Z" fill="#facc15" stroke="#0c0b16" strokeWidth="2.2" strokeLinejoin="round" />
             <path d="M47 22L36 18L37 33L45 30Z" fill="#facc15" stroke="#0c0b16" strokeWidth="2.2" strokeLinejoin="round" />
@@ -194,8 +187,7 @@ export function RankBadge({
         height={size}
         viewBox="0 0 48 48"
         fill="none"
-        className="shrink-0"
-        style={{ filter: `drop-shadow(0 0 ${Math.max(4, size * 0.14)}px ${def.glow})` }}
+        className="shrink-0 pixel-crisp"
         aria-labelledby={id}
         role="img"
       >

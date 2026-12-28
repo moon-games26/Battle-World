@@ -119,7 +119,7 @@ const MODE_OPTIONS: {
     shortDesc: 'First to 15 KOs or top score in 3:00.',
     players: '6 Fighters',
     icon: Skull,
-    accent: '#facc15',
+    accent: '#f4c842',
   },
   {
     id: 'tdm',
@@ -127,7 +127,7 @@ const MODE_OPTIONS: {
     shortDesc: 'Blue vs Red (1v1, 2v2, or 3v3). Friendly fire off.',
     players: 'Team Battle',
     icon: Swords,
-    accent: '#38bdf8',
+    accent: '#2de2e6',
   },
   {
     id: 'core',
@@ -135,7 +135,7 @@ const MODE_OPTIONS: {
     shortDesc: 'Hold the moving central zone to 100 pts.',
     players: 'King of Hill',
     icon: Crown,
-    accent: '#22c55e',
+    accent: '#4de6c5',
   },
   {
     id: 'boss',
@@ -143,12 +143,12 @@ const MODE_OPTIONS: {
     shortDesc: 'Survive waves and defeat Dr. Doom Overlord.',
     players: 'Co-op Raid',
     icon: Flame,
-    accent: '#ef4444',
+    accent: '#ff8c6b',
   },
 ];
 
 const UNIVERSE_FILTERS: { id: 'all' | Universe; label: string; accent: string }[] = [
-  { id: 'all', label: `All (${HERO_IDS.length})`, accent: '#facc15' },
+  { id: 'all', label: `All (${HERO_IDS.length})`, accent: '#f4c842' },
   ...UNIVERSE_GROUPS.map((g) => ({
     id: g.id,
     label: `${g.label} (${g.heroIds.length})`,
@@ -191,6 +191,34 @@ function useIsCompactViewport(): boolean {
   return compact;
 }
 
+/** Tiny 1px pixel corner brackets for tactical arcade HUD framing */
+function PixelCorners({ color = '#2de2e6' }: { color?: string }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-px -left-px w-2 h-2 border-t-2 border-l-2"
+        style={{ borderColor: color }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-px -right-px w-2 h-2 border-t-2 border-r-2"
+        style={{ borderColor: color }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-px -left-px w-2 h-2 border-b-2 border-l-2"
+        style={{ borderColor: color }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-px -right-px w-2 h-2 border-b-2 border-r-2"
+        style={{ borderColor: color }}
+      />
+    </>
+  );
+}
+
 function StatBar({
   label,
   value,
@@ -207,16 +235,16 @@ function StatBar({
   const pct = Math.max(8, Math.min(100, (value / max) * 100));
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-14 text-[10px] font-bold uppercase tracking-wider text-slate-300 shrink-0">
+      <span className="w-14 text-[10px] font-bold uppercase tracking-wider text-[#8b88a8] shrink-0">
         {label}
       </span>
-      <div className="flex-1 h-2.5 bg-[#020617] border-2 border-[#0c0b16] overflow-hidden">
+      <div className="flex-1 h-2 bg-[#0e0817] border border-[#3c3a54] overflow-hidden">
         <div
-          className="h-full transition-all duration-200"
+          className="h-full"
           style={{ width: `${pct}%`, backgroundColor: color }}
         />
       </div>
-      <span className="w-16 text-right font-mono-num text-[10px] font-bold text-white shrink-0">
+      <span className="w-16 text-right font-mono-num text-[10px] font-bold text-[#eef2f6] shrink-0">
         {display ?? value}
       </span>
     </div>
@@ -224,49 +252,41 @@ function StatBar({
 }
 
 function LogoEmblem({ compact = false }: { compact?: boolean }) {
+  const s = compact ? 22 : 26;
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2 select-none shrink-0">
+    <div className="flex items-center gap-2 select-none shrink-0">
       <svg
-        width={compact ? 26 : 32}
-        height={compact ? 26 : 32}
-        viewBox="0 0 36 36"
+        width={s}
+        height={s}
+        viewBox="0 0 16 16"
         fill="none"
-        className="shrink-0"
+        className="shrink-0 pixel-crisp"
         aria-hidden="true"
       >
-        <path
-          d="M18 2L32 9L29 27L18 34L7 27L4 9L18 2Z"
-          fill="#facc15"
-          stroke="#0c0b16"
-          strokeWidth="3"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M20.5 7L11 20H18L15.5 29L25 16H18L20.5 7Z"
-          fill="#dc2626"
-          stroke="#0c0b16"
-          strokeWidth="2.2"
-          strokeLinejoin="round"
-        />
+        {/* Hard stepped 16-bit shield + bolt */}
+        <path d="M2 1H14V2H15V9H14V11H12V13H10V14H9V15H7V14H6V13H4V11H2V9H1V2H2V1Z" fill="#0e0817" />
+        <path d="M3 2H13V3H14V8H13V10H11V12H9V13H7V12H5V10H3V8H2V3H3V2Z" fill="#f4c842" />
+        <path d="M9 3H7V6H5V8H8V12H9V9H11V7H8V4H9V3Z" fill="#0e0817" />
+        <path d="M8 4H7V7H6V7.5H9V11H9.5V8H10.5V7.5H7.5V4H8Z" fill="#ff8c6b" />
       </svg>
       <div className="flex items-baseline gap-0.5 leading-none whitespace-nowrap">
         <span
-          className={`font-display font-bold tracking-tight text-white comic-text-stroke-sm ${
-            compact ? 'text-lg' : 'text-xl sm:text-2xl'
+          className={`font-display font-bold uppercase tracking-tight text-[#eef2f6] pixel-hud-stroke ${
+            compact ? 'text-sm' : 'text-base sm:text-lg'
           }`}
         >
           BATTLE
         </span>
         <span
-          className={`font-display font-bold text-rose-400 comic-text-stroke-sm ${
-            compact ? 'text-base' : 'text-lg sm:text-xl'
+          className={`font-display font-bold text-[#ff8c6b] pixel-hud-stroke ${
+            compact ? 'text-sm' : 'text-base sm:text-lg'
           }`}
         >
           -
         </span>
         <span
-          className={`font-display font-bold tracking-tight text-[#facc15] comic-text-stroke-sm ${
-            compact ? 'text-lg' : 'text-xl sm:text-2xl'
+          className={`font-display font-bold uppercase tracking-tight text-[#f4c842] pixel-hud-stroke ${
+            compact ? 'text-sm' : 'text-base sm:text-lg'
           }`}
         >
           WORLD
@@ -361,7 +381,6 @@ export function LobbyScreen({
     setTimeout(() => setCopied(false), 1600);
   };
 
-  // Close mobile dropdown when clicking outside or switching viewport mode
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -387,10 +406,10 @@ export function LobbyScreen({
 
   const heroStatsBlock = (
     <div className="space-y-1.5">
-      <StatBar label="HP" value={hero.stats.hp} max={150} display={`${hero.stats.hp}`} color="#22c55e" />
-      <StatBar label="ATK" value={hero.stats.atk} max={28} display={`${hero.stats.atk}`} color="#ef4444" />
-      <StatBar label="SPD" value={hero.stats.speed} max={10} display={`${hero.stats.speed}/10`} color="#facc15" />
-      <StatBar label="RNG" value={hero.stats.range} max={10} display={hero.rangeLabel} color="#38bdf8" />
+      <StatBar label="HP" value={hero.stats.hp} max={150} display={`${hero.stats.hp}`} color="#4de6c5" />
+      <StatBar label="ATK" value={hero.stats.atk} max={28} display={`${hero.stats.atk}`} color="#ff8c6b" />
+      <StatBar label="SPD" value={hero.stats.speed} max={10} display={`${hero.stats.speed}/10`} color="#f4c842" />
+      <StatBar label="RNG" value={hero.stats.range} max={10} display={hero.rangeLabel} color="#2de2e6" />
       <StatBar label="FLIGHT" value={hero.stats.flight} max={10} display={`${hero.stats.flight}/10`} color="#a78bfa" />
     </div>
   );
@@ -398,27 +417,27 @@ export function LobbyScreen({
   const heroAbilitiesList = (
     <div className="space-y-1.5">
       {[
-        { key: 'LMB', icon: Swords, name: hero.primary.name, desc: hero.primary.shortDesc, color: '#f8fafc' },
-        { key: 'E', icon: Sparkles, name: hero.signature.name, desc: `${hero.signature.shortDesc} · ${hero.signature.cooldown}s`, color: '#38bdf8' },
-        { key: 'Q', icon: Flame, name: hero.ultimate.name, desc: `${hero.ultimate.shortDesc} · Ult`, color: '#facc15' },
-        { key: 'SHFT', icon: Shield, name: 'Quick Dash', desc: 'Dodge & brief i-frames', color: '#a78bfa' },
+        { key: 'LMB', icon: Swords, name: hero.primary.name, desc: hero.primary.shortDesc, color: '#eef2f6' },
+        { key: 'E', icon: Sparkles, name: hero.signature.name, desc: `${hero.signature.shortDesc} · ${hero.signature.cooldown}s`, color: '#2de2e6' },
+        { key: 'Q', icon: Flame, name: hero.ultimate.name, desc: `${hero.ultimate.shortDesc} · Ult`, color: '#f4c842' },
+        { key: 'SHFT', icon: Shield, name: 'Quick Dash', desc: 'Dodge & brief i-frames', color: '#4de6c5' },
       ].map((ab) => {
         const Icon = ab.icon;
         return (
           <div
             key={ab.key}
-            className="flex items-center gap-2 px-2 py-1.5 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg"
+            className="flex items-center gap-2 px-2 py-1.5 bg-[#0e0817] border border-[#3c3a54]"
           >
             <span
-              className="w-10 text-center font-mono-num text-[9px] font-bold py-0.5 bg-[#1e293b] rounded shrink-0"
+              className="w-10 text-center font-mono-num text-[9px] font-bold py-0.5 bg-[#160d24] border border-[#3c3a54] shrink-0"
               style={{ color: ab.color }}
             >
               {ab.key}
             </span>
             <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: ab.color }} />
             <div className="min-w-0 flex-1 truncate">
-              <span className="font-display font-bold text-sm text-white">{ab.name}</span>
-              <span className="text-[10px] text-slate-400 ml-1.5">{ab.desc}</span>
+              <span className="font-display font-bold text-[11px] uppercase text-[#eef2f6]">{ab.name}</span>
+              <span className="font-pixel-body text-[11px] text-[#8b88a8] ml-1.5">{ab.desc}</span>
             </div>
           </div>
         );
@@ -427,33 +446,19 @@ export function LobbyScreen({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-20 flex flex-col overflow-hidden text-white"
-      style={{
-        background: `linear-gradient(145deg, ${activeMap.skyStops[0]} 0%, #0b0f19 72%, #020617 100%)`,
-      }}
-    >
-      {/* Full-bleed static pixel-art parallax backdrop */}
+    <div className="fixed inset-0 z-20 flex flex-col overflow-hidden bg-[#0e0817] text-[#eef2f6]">
+      {/* Full-bleed Bayer 4x4 ordered-dithered cosmic pixel-art backdrop */}
       <BiomeArtCanvas
         themeId={selectedMap}
-        animated={false}
+        animated
         className="absolute inset-0 w-full h-full"
-      />
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(11,15,25,0.74) 0%, rgba(11,15,25,0.30) 42%, rgba(11,15,25,0.72) 82%, rgba(11,15,25,0.92) 100%)',
-        }}
-        aria-hidden="true"
       />
 
       {/* =================================================================
-          TOP HEADER BAR (Ultra-slim dropdown menu on mobile, full nav on desktop)
+          TOP ARCADE NAVIGATION STRIP (Strict 0px geometry, 1px borders)
          ================================================================= */}
       {isCompact ? (
-        <header className="relative z-30 safe-area-top px-3 h-12 flex items-center justify-between gap-2 border-b-[3px] border-[#0c0b16] bg-[#0b1120]/94 shrink-0">
-          {/* Left: Logo on Home OR crisp Back + Page Title on other pages */}
+        <header className="relative z-30 safe-area-top px-2.5 h-11 flex items-center justify-between gap-2 border-b border-[#3c3a54] bg-[#0e0817] shrink-0">
           {tab === 'play' ? (
             <LogoEmblem compact />
           ) : (
@@ -462,28 +467,27 @@ export function LobbyScreen({
                 type="button"
                 onClick={() => navigateTab('play')}
                 aria-label="Back to Play screen"
-                className="h-9 px-2.5 flex items-center gap-1 bg-[#1e293b] active:bg-[#334155] border-2 border-[#0c0b16] rounded-lg font-display font-bold uppercase text-xs text-white cursor-pointer whitespace-nowrap shrink-0"
+                className="h-8 px-2 flex items-center gap-1 bg-[#160d24] hover:bg-[#1b334f] border border-[#3c3a54] hover:border-[#2de2e6] font-display font-bold uppercase text-[10px] text-[#eef2f6] cursor-pointer whitespace-nowrap shrink-0"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className="w-3.5 h-3.5" />
                 Back
               </button>
-              <span className="font-display font-bold uppercase text-base text-[#facc15] truncate comic-text-stroke-sm">
+              <span className="font-display font-bold uppercase text-sm text-[#f4c842] truncate">
                 {activeNavObj.label}
               </span>
             </div>
           )}
 
-          {/* Right: Compact Rank + Profile + Single Menu Dropdown */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {tab === 'play' && (
               <button
                 type="button"
                 onClick={() => navigateTab('rank')}
                 aria-label={`Rank ${myRank.label}, ${profile.rp} RP`}
-                className="h-9 px-2 flex items-center gap-1 bg-[#1e293b] active:bg-[#334155] border-2 border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap"
+                className="h-8 px-2 flex items-center gap-1 bg-[#160d24] hover:bg-[#1b334f] border border-[#3c3a54] cursor-pointer whitespace-nowrap"
               >
-                <RankBadge tier={myRank.tier} divisionRoman={myRank.divisionRoman} size={20} />
-                <span className="font-mono-num text-[10px] font-bold" style={{ color: myRank.tierDef.primary }}>
+                <RankBadge tier={myRank.tier} divisionRoman={myRank.divisionRoman} size={18} />
+                <span className="font-mono-num text-[9px] font-bold" style={{ color: myRank.tierDef.primary }}>
                   {profile.rp}
                 </span>
               </button>
@@ -493,10 +497,10 @@ export function LobbyScreen({
               type="button"
               onClick={() => navigateTab('friends')}
               aria-label={`Profile ${profile.username}`}
-              className="h-9 pl-1 pr-2 flex items-center gap-1.5 bg-[#1e293b] active:bg-[#334155] border-2 border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap"
+              className="h-8 pl-1 pr-2 flex items-center gap-1.5 bg-[#160d24] hover:bg-[#1b334f] border border-[#3c3a54] cursor-pointer whitespace-nowrap"
             >
-              <HeroPortrait heroId={profile.avatarHero} size={22} />
-              <span className="font-display font-bold text-[11px] text-white max-w-[110px] truncate hidden sm:inline">
+              <HeroPortrait heroId={profile.avatarHero} size={20} />
+              <span className="font-display font-bold uppercase text-[10px] text-[#eef2f6] max-w-[96px] truncate hidden sm:inline">
                 {profile.username}
               </span>
             </button>
@@ -508,15 +512,17 @@ export function LobbyScreen({
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 aria-label="Open navigation menu"
-                className={`relative h-9 px-2.5 flex items-center gap-1 border-[2px] border-[#0c0b16] rounded-lg font-display font-bold uppercase text-xs cursor-pointer whitespace-nowrap ${
-                  menuOpen ? 'bg-[#facc15] text-[#0c0b16]' : 'bg-[#1e293b] text-white'
+                className={`relative h-8 px-2 flex items-center gap-1 border font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap ${
+                  menuOpen
+                    ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                    : 'bg-[#160d24] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                 }`}
               >
-                <Menu className="w-4 h-4" />
+                <Menu className="w-3.5 h-3.5" />
                 <span>Menu</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3 h-3 ${menuOpen ? 'rotate-180' : ''}`} />
                 {pendingInCount > 0 && !menuOpen && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-mono-num text-[9px] font-bold flex items-center justify-center border border-[#0c0b16]">
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#ff8c6b] text-[#0e0817] font-mono-num text-[9px] font-bold flex items-center justify-center border border-[#0e0817]">
                     {pendingInCount}
                   </span>
                 )}
@@ -525,8 +531,9 @@ export function LobbyScreen({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="animate-dropdown-in absolute right-0 top-[calc(100%+6px)] w-64 bg-[#0b1120] border-[3px] border-[#0c0b16] comic-shadow-lg rounded-xl p-2 z-50"
+                  className="animate-dropdown-in absolute right-0 top-[calc(100%+4px)] w-64 bg-[#0e0817] border border-[#2de2e6] p-2 z-50"
                 >
+                  <PixelCorners color="#f4c842" />
                   <div className="grid grid-cols-2 gap-1">
                     {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
                       const active = tab === id;
@@ -536,16 +543,16 @@ export function LobbyScreen({
                           type="button"
                           role="menuitem"
                           onClick={() => navigateTab(id)}
-                          className={`relative h-9 px-2.5 rounded-lg flex items-center gap-2 font-display font-bold uppercase text-xs cursor-pointer whitespace-nowrap ${
+                          className={`relative h-8 px-2 border flex items-center gap-1.5 font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap ${
                             active
-                              ? 'bg-[#facc15] text-[#0c0b16]'
-                              : 'bg-[#0f172a] text-white hover:bg-[#1e293b] active:bg-[#334155]'
+                              ? 'bg-[#f4c842] text-[#0e0817] border-[#f4c842]'
+                              : 'bg-[#140c21] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <Icon className="w-3 h-3 shrink-0" />
                           <span className="truncate">{label}</span>
                           {id === 'friends' && pendingInCount > 0 && (
-                            <span className="ml-auto px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-mono-num text-[9px]">
+                            <span className="ml-auto px-1 bg-[#ff8c6b] text-[#0e0817] font-mono-num text-[8px]">
                               {pendingInCount}
                             </span>
                           )}
@@ -553,7 +560,7 @@ export function LobbyScreen({
                       );
                     })}
                   </div>
-                  <div className="my-1.5 h-[1px] bg-slate-800" />
+                  <div className="my-1.5 h-px bg-[#3c3a54]" />
                   <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
@@ -561,9 +568,9 @@ export function LobbyScreen({
                         void requestFullscreenLandscape();
                         setMenuOpen(false);
                       }}
-                      className="h-9 px-2 rounded-lg bg-[#1e293b] hover:bg-[#334155] text-white text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="h-8 px-2 border border-[#3c3a54] bg-[#140c21] hover:border-[#2de2e6] text-[#eef2f6] text-[9px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                     >
-                      <Maximize2 className="w-3.5 h-3.5" />
+                      <Maximize2 className="w-3 h-3" />
                       Full
                     </button>
                     <button
@@ -572,9 +579,13 @@ export function LobbyScreen({
                         onToggleMute();
                         setMenuOpen(false);
                       }}
-                      className="h-9 px-2 rounded-lg bg-[#1e293b] hover:bg-[#334155] text-white text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="h-8 px-2 border border-[#3c3a54] bg-[#140c21] hover:border-[#2de2e6] text-[#eef2f6] text-[9px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                     >
-                      {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+                      {muted ? (
+                        <VolumeX className="w-3 h-3 text-[#ff8c6b]" />
+                      ) : (
+                        <Volume2 className="w-3 h-3 text-[#4de6c5]" />
+                      )}
                       {muted ? 'Muted' : 'Sound'}
                     </button>
                   </div>
@@ -584,11 +595,10 @@ export function LobbyScreen({
           </div>
         </header>
       ) : (
-        /* DESKTOP TOP BAR (Full navigation untouched) */
-        <header className="relative z-10 safe-area-top px-5 h-14 flex items-center justify-between gap-4 border-b-[3px] border-[#0c0b16] bg-[#0b1120]/92 shrink-0">
+        <header className="relative z-10 safe-area-top px-4 h-12 flex items-center justify-between gap-3 border-b border-[#3c3a54] bg-[#0e0817] shrink-0">
           <LogoEmblem />
 
-          <nav className="flex items-center gap-1.5" aria-label="Lobby sections">
+          <nav className="flex items-center gap-1" aria-label="Lobby sections">
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
               const active = tab === id;
               return (
@@ -596,16 +606,16 @@ export function LobbyScreen({
                   key={id}
                   type="button"
                   onClick={() => navigateTab(id)}
-                  className={`relative h-9 px-3.5 flex items-center justify-center gap-1.5 font-display font-bold uppercase tracking-wide text-sm border-[3px] border-[#0c0b16] rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-transform ${
+                  className={`relative h-8 px-3 flex items-center justify-center gap-1.5 font-display font-bold uppercase tracking-wide text-[11px] border whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#facc15] text-[#0c0b16] comic-shadow-sm'
-                      : 'bg-[#1e293b] hover:bg-[#334155] text-white'
+                      ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                      : 'bg-[#140c21] hover:bg-[#1b334f] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <Icon className="w-3 h-3 shrink-0" />
                   <span>{label}</span>
                   {id === 'friends' && pendingInCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-mono-num text-[9px] font-bold flex items-center justify-center border border-[#0c0b16]">
+                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#ff8c6b] text-[#0e0817] font-mono-num text-[9px] font-bold flex items-center justify-center border border-[#0e0817]">
                       {pendingInCount}
                     </span>
                   )}
@@ -614,19 +624,19 @@ export function LobbyScreen({
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => navigateTab('rank')}
               aria-label={`Rank ${myRank.label}, ${profile.rp} RP`}
-              className="flex items-center gap-1.5 px-2.5 h-9 bg-[#1e293b] hover:bg-[#334155] border-[2px] border-[#0c0b16] rounded-lg whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-1.5 px-2 h-8 bg-[#140c21] hover:bg-[#1b334f] border border-[#3c3a54] hover:border-[#f4c842] whitespace-nowrap cursor-pointer"
             >
-              <RankBadge tier={myRank.tier} divisionRoman={myRank.divisionRoman} size={22} />
+              <RankBadge tier={myRank.tier} divisionRoman={myRank.divisionRoman} size={20} />
               <div className="text-left leading-none">
-                <div className="font-display font-bold text-[10px] uppercase" style={{ color: myRank.tierDef.primary }}>
+                <div className="font-display font-bold text-[9px] uppercase" style={{ color: myRank.tierDef.primary }}>
                   {myRank.label}
                 </div>
-                <div className="font-mono-num text-[9px] text-slate-300">
+                <div className="font-mono-num text-[8px] text-[#8b88a8]">
                   {profile.rp.toLocaleString()} RP
                 </div>
               </div>
@@ -636,23 +646,27 @@ export function LobbyScreen({
               type="button"
               onClick={() => navigateTab('friends')}
               aria-label={`Profile ${profile.username}`}
-              className="flex items-center gap-1.5 pl-1 pr-2.5 h-9 bg-[#1e293b] hover:bg-[#334155] border-[2px] border-[#0c0b16] rounded-lg whitespace-nowrap cursor-pointer"
+              className="flex items-center gap-1.5 pl-1 pr-2 h-8 bg-[#140c21] hover:bg-[#1b334f] border border-[#3c3a54] hover:border-[#2de2e6] whitespace-nowrap cursor-pointer"
             >
-              <HeroPortrait heroId={profile.avatarHero} size={24} />
-              <span className="font-display font-bold text-xs text-white max-w-[90px] truncate">
+              <HeroPortrait heroId={profile.avatarHero} size={22} />
+              <span className="font-display font-bold uppercase text-[10px] text-[#eef2f6] max-w-[92px] truncate">
                 {profile.username}
               </span>
             </button>
 
-            <FullscreenButton className="w-9 h-9 bg-[#1e293b] hover:bg-[#334155] border-[3px] border-[#0c0b16] comic-shadow-sm" />
+            <FullscreenButton className="w-8 h-8 bg-[#140c21] hover:bg-[#1b334f] border border-[#3c3a54] hover:border-[#2de2e6]" />
 
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-              className="w-9 h-9 flex items-center justify-center bg-[#1e293b] hover:bg-[#334155] text-white border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer shrink-0"
+              className="w-8 h-8 flex items-center justify-center bg-[#140c21] hover:bg-[#1b334f] text-[#eef2f6] border border-[#3c3a54] hover:border-[#2de2e6] cursor-pointer shrink-0"
             >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              {muted ? (
+                <VolumeX className="w-3.5 h-3.5 text-[#ff8c6b]" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-[#4de6c5]" />
+              )}
             </button>
           </div>
         </header>
@@ -663,61 +677,58 @@ export function LobbyScreen({
          ================================================================= */}
       <div
         className={`relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden ${
-          isCompact ? 'px-3 py-2' : 'px-7 py-3'
+          isCompact ? 'px-3 py-1.5' : 'px-6 py-3'
         }`}
       >
         {/* ======================== TAB: PLAY ======================== */}
         {tab === 'play' && isCompact && (
           <div className="flex-1 min-h-0 flex flex-col justify-between gap-1">
-            {/* Hero Spotlight owns 80%+ of mobile viewport — zero clutter! */}
+            {/* Hero Spotlight directly over cosmic dithered nebula */}
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center relative">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-[#facc15] comic-text-stroke-sm">
+              <div className="font-display text-[9px] font-bold uppercase tracking-widest text-[#4de6c5] pixel-hud-stroke">
                 {hero.universe} · {hero.archetypeLabel}
               </div>
               <div className="flex items-center justify-center gap-2 mt-0.5">
-                <h1 className="font-display font-bold uppercase text-3xl sm:text-4xl leading-none text-white comic-text-stroke">
+                <h1 className="font-display font-bold uppercase text-2xl sm:text-3xl leading-none text-[#eef2f6] pixel-hud-stroke">
                   {hero.name}
                 </h1>
                 <button
                   type="button"
                   onClick={() => navigateTab('fighters')}
-                  className="h-7 px-2.5 bg-[#0b1120]/90 active:bg-[#1e293b] text-white border-2 border-[#0c0b16] rounded-lg font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap"
+                  className="h-6 px-2 bg-[#0e0817] hover:bg-[#1b334f] text-[#2de2e6] border border-[#3c3a54] hover:border-[#2de2e6] font-display font-bold uppercase text-[9px] cursor-pointer whitespace-nowrap"
                 >
                   Swap
                 </button>
               </div>
-              <div className="flex items-center justify-center flex-1 min-h-0">
+              <div className="flex items-center justify-center flex-1 min-h-0 w-full">
                 <HeroStage heroId={selectedHero} height={162} scale={2.1} />
               </div>
             </div>
 
-            {/* Slim Bottom-Up Action Dock (Drop-Up Mode Picker + Play CTA) */}
+            {/* Slim Sharp Bottom-Up Action Dock */}
             <div className="shrink-0 flex items-center gap-2 pb-[max(0.2rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
                 onClick={() => setSetupSheetOpen(true)}
-                className="flex-1 min-w-0 h-12 px-3 bg-[#0b1120]/95 active:bg-[#1e293b] border-[3px] border-[#0c0b16] comic-shadow-sm rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="flex-1 min-w-0 h-11 px-2.5 bg-[#0e0817] hover:bg-[#160d24] border border-[#2de2e6] flex items-center justify-between gap-2 text-left cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-8 h-8 rounded-lg border-2 border-[#0c0b16] flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: activeModeObj.accent }}
-                  >
-                    <activeModeObj.icon className="w-4 h-4 text-[#0c0b16]" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 bg-[#f4c842] border border-[#0e0817] flex items-center justify-center shrink-0">
+                    <activeModeObj.icon className="w-3.5 h-3.5 text-[#0e0817]" />
                   </div>
                   <div className="min-w-0 leading-tight">
-                    <div className="font-display font-bold uppercase text-xs text-white truncate">
+                    <div className="font-display font-bold uppercase text-[10px] text-[#eef2f6] truncate">
                       {activeModeObj.label} · {teamSize}
                     </div>
-                    <div className="text-[10px] font-bold text-slate-300 truncate">
+                    <div className="font-pixel-body text-[11px] text-[#4de6c5] truncate">
                       {activeMap.shortName}
                       {splitScreen ? ' · Split-Screen' : ''}
                     </div>
                   </div>
                 </div>
-                <span className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#facc15] shrink-0">
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <ChevronUp className="w-4 h-4" />
+                <span className="flex items-center gap-1 text-[9px] font-bold uppercase text-[#f4c842] shrink-0">
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <ChevronUp className="w-3.5 h-3.5" />
                 </span>
               </button>
 
@@ -725,9 +736,9 @@ export function LobbyScreen({
                 type="button"
                 data-start="true"
                 onClick={() => onPlay(selectedHero)}
-                className="h-12 px-7 sm:px-9 bg-[#facc15] active:bg-[#fde047] text-[#0c0b16] border-[3px] border-[#0c0b16] comic-shadow rounded-xl font-display font-bold uppercase text-xl tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                className="h-11 px-6 sm:px-8 arcade-cta font-display font-bold uppercase text-base tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Play className="w-5 h-5 fill-current" />
+                <Play className="w-4 h-4 fill-current" />
                 Play
               </button>
             </div>
@@ -736,53 +747,58 @@ export function LobbyScreen({
 
         {/* DESKTOP PLAY LAYOUT */}
         {tab === 'play' && !isCompact && (
-          <div className="flex-1 min-h-0 grid grid-cols-12 gap-6 max-w-[1360px] w-full mx-auto items-center overflow-hidden">
-            {/* LEFT: Live Hero Pedestal Stage */}
-            <section className="col-span-7 flex flex-col justify-between h-full max-h-[620px] min-h-0 py-1">
-              <div>
-                <div className="text-xs font-bold uppercase tracking-widest text-[#facc15] comic-text-stroke-sm">
+          <div className="flex-1 min-h-0 grid grid-cols-12 gap-6 max-w-[1380px] w-full mx-auto items-center overflow-hidden">
+            {/* LEFT: Open Cosmic Character Showcase (Zero flat black container!) */}
+            <section className="col-span-7 flex flex-col justify-between h-full max-h-[680px] min-h-0 py-2">
+              <div className="space-y-1">
+                <div className="font-display text-[11px] font-bold uppercase tracking-widest text-[#4de6c5] pixel-hud-stroke">
                   {hero.universe} · {hero.archetypeLabel}
                 </div>
-                <div className="flex items-center gap-2.5 mt-0.5">
-                  <h1 className="font-display font-bold uppercase text-6xl leading-[0.95] text-white comic-text-stroke">
+                <div className="flex items-center gap-3">
+                  <h1 className="font-display font-bold uppercase text-5xl xl:text-6xl leading-none text-[#eef2f6] pixel-hud-stroke tracking-tight">
                     {hero.name}
                   </h1>
                   <button
                     type="button"
                     onClick={() => navigateTab('fighters')}
-                    className="px-2.5 h-8 bg-[#0b1120]/90 hover:bg-[#1e293b] text-white border-[2px] border-[#0c0b16] comic-shadow-sm rounded-lg font-display font-bold uppercase text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-2.5 h-7 bg-[#0e0817] hover:bg-[#1b334f] text-[#2de2e6] border border-[#3c3a54] hover:border-[#2de2e6] font-display font-bold uppercase text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Swap
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-slate-100 max-w-md drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                <p className="font-pixel-body text-sm text-[#eef2f6]/85 max-w-md pixel-hud-stroke leading-snug">
                   {hero.tagline}
                 </p>
               </div>
 
-              <div className="flex flex-1 items-center justify-center">
-                <HeroStage heroId={selectedHero} height={260} scale={3.1} />
+              <div className="flex flex-1 items-center justify-center min-h-0">
+                <HeroStage heroId={selectedHero} height={290} scale={3.25} />
               </div>
 
-              {/* Loadout Strip */}
-              <div className="grid grid-cols-4 gap-2">
+              {/* Ultra-clean flat sharp void ability tiles */}
+              <div className="grid grid-cols-4 gap-2 items-stretch">
                 {[
-                  { key: 'LMB', label: hero.primary.name, sub: hero.primary.shortDesc, color: '#f8fafc' },
-                  { key: 'E / RMB', label: hero.signature.name, sub: `${hero.signature.cooldown}s CD`, color: '#38bdf8' },
-                  { key: 'Q', label: hero.ultimate.name, sub: 'Ultimate', color: '#facc15' },
-                  { key: 'SHIFT', label: 'Quick Dash', sub: hero.mobilityLabel, color: '#a78bfa' },
+                  { key: 'LMB', label: hero.primary.name, sub: hero.primary.shortDesc, color: '#2de2e6' },
+                  { key: 'E / RMB', label: hero.signature.name, sub: `${hero.signature.cooldown}s CD`, color: '#4de6c5' },
+                  { key: 'Q', label: hero.ultimate.name, sub: 'Ultimate', color: '#f4c842' },
+                  { key: 'SHIFT', label: 'Quick Dash', sub: hero.mobilityLabel, color: '#ff8c6b' },
                 ].map((slot) => (
                   <div
                     key={slot.key}
-                    className="px-2 py-1.5 bg-[#0b1120]/92 border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg"
+                    className="px-2.5 py-2 bg-[#0e0817] border border-[#3c3a54] flex flex-col justify-between min-w-0"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono-num text-[10px] font-bold whitespace-nowrap" style={{ color: slot.color }}>
+                      <span
+                        className="font-mono-num text-[10px] font-bold uppercase whitespace-nowrap"
+                        style={{ color: slot.color }}
+                      >
                         {slot.key}
                       </span>
-                      <span className="text-[9px] text-slate-300 truncate">{slot.sub}</span>
+                      <span className="font-pixel-body text-[10px] text-[#8b88a8] truncate">
+                        {slot.sub}
+                      </span>
                     </div>
-                    <div className="font-display font-bold text-sm text-white truncate mt-0.5">
+                    <div className="font-display font-bold uppercase text-[10px] leading-tight text-[#eef2f6] mt-1 tracking-normal">
                       {slot.label}
                     </div>
                   </div>
@@ -790,14 +806,18 @@ export function LobbyScreen({
               </div>
             </section>
 
-            {/* RIGHT: Queue Panel */}
-            <aside className="col-span-5 max-h-full overflow-y-auto roster-scroll bg-[#0b1120]/94 border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-4 flex flex-col gap-3">
+            {/* RIGHT: Hairline Tactical HUD Match Control Panel */}
+            <div className="relative col-span-5 max-h-full flex flex-col min-h-0">
+              <PixelCorners color="#f4c842" />
+              <aside className="max-h-full overflow-y-auto roster-scroll bg-[#0e0817]/92 border border-[#2de2e6]/80 p-4 flex flex-col gap-3.5">
+
+              {/* Game Mode Selector */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
+                <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-[#3c3a54]">
+                  <span className="font-display text-[10px] font-bold uppercase tracking-widest text-[#eef2f6]">
                     Game Mode
                   </span>
-                  <span className="text-[10px] font-bold text-[#facc15]">
+                  <span className="font-mono-num text-[10px] font-bold uppercase text-[#f4c842]">
                     {getTeamSizeLabel(selectedMode, teamSize)}
                   </span>
                 </div>
@@ -810,24 +830,30 @@ export function LobbyScreen({
                         key={m.id}
                         type="button"
                         onClick={() => onSelectMode(m.id)}
-                        className={`w-full px-3 py-1.5 flex items-center gap-2.5 text-left border-[3px] rounded-lg cursor-pointer transition-colors ${
+                        className={`w-full px-2.5 py-2 flex items-center gap-2.5 text-left border cursor-pointer ${
                           active
-                            ? 'bg-[#1e293b] comic-shadow-sm'
-                            : 'bg-[#0f172a] border-[#0c0b16] hover:bg-[#1e293b]/80 opacity-85'
+                            ? 'bg-[#1b334f] border-[#f4c842]'
+                            : 'bg-[#140c21] border-[#3c3a54] hover:border-[#2de2e6] hover:bg-[#1a1129]'
                         }`}
-                        style={{ borderColor: active ? m.accent : '#0c0b16' }}
                       >
                         <div
-                          className="w-7 h-7 rounded border-2 border-[#0c0b16] flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: active ? m.accent : '#1e293b' }}
+                          className={`w-7 h-7 border flex items-center justify-center shrink-0 ${
+                            active
+                              ? 'bg-[#f4c842] border-[#f4c842] text-[#0e0817]'
+                              : 'bg-[#0e0817] border-[#3c3a54] text-[#8b88a8]'
+                          }`}
                         >
-                          <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#0c0b16]' : 'text-slate-300'}`} />
+                          <Icon className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="font-display font-bold uppercase text-sm leading-none text-white">
+                          <div
+                            className={`font-display font-bold uppercase text-xs leading-none ${
+                              active ? 'text-[#f4c842]' : 'text-[#eef2f6]'
+                            }`}
+                          >
                             {m.label}
                           </div>
-                          <div className="text-[10px] text-slate-300 truncate mt-0.5">
+                          <div className="font-pixel-body text-[11px] text-[#8b88a8] truncate mt-0.5">
                             {m.shortDesc}
                           </div>
                         </div>
@@ -837,12 +863,13 @@ export function LobbyScreen({
                 </div>
               </div>
 
+              {/* Team Size Segmented Buttons */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-display text-[10px] font-bold uppercase tracking-widest text-[#eef2f6]">
                     Team Size
                   </span>
-                  <span className="text-[10px] font-bold text-sky-300">
+                  <span className="font-pixel-body text-[11px] font-bold text-[#4de6c5]">
                     {teamSize === 'solo' ? 'No Allies' : teamSize === 'duo' ? 'You + 1 Ally' : 'You + 2 Allies'}
                   </span>
                 </div>
@@ -857,13 +884,13 @@ export function LobbyScreen({
                         role="radio"
                         aria-checked={active}
                         onClick={() => onSelectTeamSize(opt.id)}
-                        className={`h-9 flex items-center justify-center gap-1.5 border-[3px] rounded-lg font-display font-bold uppercase text-xs cursor-pointer transition-colors ${
+                        className={`h-8 flex items-center justify-center gap-1.5 border font-display font-bold uppercase text-[10px] cursor-pointer ${
                           active
-                            ? 'bg-sky-400 text-[#0c0b16] border-[#0c0b16] comic-shadow-sm'
-                            : 'bg-[#0f172a] text-slate-200 border-[#0c0b16] hover:bg-[#1e293b]'
+                            ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                            : 'bg-[#140c21] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <Icon className="w-3 h-3 shrink-0" />
                         {opt.label}
                       </button>
                     );
@@ -871,17 +898,20 @@ export function LobbyScreen({
                 </div>
               </div>
 
+              {/* Arena Map Cards with miniature dithered pixel previews */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
+                  <span className="font-display text-[10px] font-bold uppercase tracking-widest text-[#eef2f6]">
                     Arena Map
                   </span>
                   <button
                     type="button"
                     onClick={onToggleSplitScreen}
                     aria-pressed={splitScreen}
-                    className={`px-2 py-0.5 text-[10px] font-bold uppercase border-2 border-[#0c0b16] rounded cursor-pointer ${
-                      splitScreen ? 'bg-[#38bdf8] text-[#0c0b16]' : 'bg-[#1e293b] text-slate-300'
+                    className={`px-2 py-0.5 text-[9px] font-display font-bold uppercase border cursor-pointer ${
+                      splitScreen
+                        ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                        : 'bg-[#140c21] text-[#8b88a8] border-[#3c3a54] hover:border-[#2de2e6]'
                     }`}
                   >
                     {splitScreen ? 'Split-Screen ON' : 'Split-Screen OFF'}
@@ -896,48 +926,58 @@ export function LobbyScreen({
                         key={mid}
                         type="button"
                         onClick={() => onSelectMap(mid)}
-                        className={`relative h-14 rounded-lg border-[3px] overflow-hidden text-left cursor-pointer ${
-                          active ? 'border-[#facc15]' : 'border-[#0c0b16] opacity-80 hover:opacity-100'
+                        className={`relative h-16 border overflow-hidden text-left cursor-pointer flex flex-col justify-end ${
+                          active
+                            ? 'border-[#f4c842]'
+                            : 'border-[#3c3a54] hover:border-[#2de2e6] opacity-80 hover:opacity-100'
                         }`}
                       >
-                        <BiomeArtCanvas themeId={mid} mini className="absolute inset-0 w-full h-full" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f19]/92 via-[#0b0f19]/30 to-transparent" />
-                        <span className="absolute bottom-1 left-1.5 right-1.5 font-display font-bold text-[11px] leading-tight text-white truncate">
-                          {t.shortName}
-                        </span>
+                        <BiomeArtCanvas themeId={mid} mini showLayout className="absolute inset-0 w-full h-full" />
+                        <div className="relative z-10 px-1.5 py-0.5 bg-[#0e0817]/92 border-t border-[#3c3a54]">
+                          <span
+                            className={`block font-display font-bold uppercase text-[9px] leading-tight truncate ${
+                              active ? 'text-[#f4c842]' : 'text-[#eef2f6]'
+                            }`}
+                          >
+                            {t.shortName}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
+              {/* Bold Sharp 16-bit Arcade Gold CTA */}
               <button
                 type="button"
                 data-start="true"
                 onClick={() => onPlay(selectedHero)}
-                className="w-full py-3 bg-[#facc15] hover:bg-[#fde047] active:translate-y-0.5 text-[#0c0b16] border-[4px] border-[#0c0b16] comic-shadow rounded-xl font-display font-bold uppercase text-3xl tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 arcade-cta font-display font-bold uppercase text-xl tracking-wider flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Play className="w-6 h-6 fill-current" />
+                <Play className="w-5 h-5 fill-current" />
                 Play Match
               </button>
-            </aside>
+              </aside>
+            </div>
           </div>
         )}
 
         {/* ======================== TAB: FIGHTERS ======================== */}
         {tab === 'fighters' && (
-          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4 max-w-[1360px] w-full mx-auto overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4 max-w-[1380px] w-full mx-auto overflow-hidden">
             {/* Roster Grid */}
-            <section className="flex-1 lg:col-span-7 flex flex-col min-h-0 bg-[#0b1120]/92 border-[3px] lg:border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-3 lg:p-4">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-slate-800 shrink-0">
+            <section className="relative flex-1 lg:col-span-7 flex flex-col min-h-0 bg-[#0e0817]/92 border border-[#3c3a54] p-3 lg:p-4">
+              <PixelCorners color="#2de2e6" />
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#3c3a54] shrink-0">
                 {isCompact ? (
-                  <label className="flex items-center gap-2 text-[10px] font-bold uppercase text-slate-300">
+                  <label className="flex items-center gap-2 text-[9px] font-bold uppercase text-[#8b88a8]">
                     Universe
                     <select
                       aria-label="Filter fighters by universe"
                       value={universeFilter}
                       onChange={(e) => setUniverseFilter(e.target.value as 'all' | Universe)}
-                      className="h-9 px-3 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-display font-bold text-xs text-white focus:outline-none focus:border-[#facc15]"
+                      className="h-8 px-2.5 bg-[#140c21] border border-[#3c3a54] font-display font-bold uppercase text-[10px] text-[#eef2f6] focus:outline-none focus:border-[#f4c842]"
                     >
                       {UNIVERSE_FILTERS.map((uf) => (
                         <option key={uf.id} value={uf.id}>
@@ -955,10 +995,11 @@ export function LobbyScreen({
                           key={uf.id}
                           type="button"
                           onClick={() => setUniverseFilter(uf.id)}
-                          className={`h-8 px-3 border-2 border-[#0c0b16] rounded-lg text-xs font-bold uppercase cursor-pointer whitespace-nowrap ${
-                            active ? 'text-[#0c0b16] comic-shadow-sm' : 'bg-[#1e293b] text-slate-200 hover:bg-[#334155]'
+                          className={`h-7 px-2.5 border text-[10px] font-display font-bold uppercase cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'text-[#0e0817] border-[#f4c842] bg-[#f4c842]'
+                              : 'bg-[#140c21] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                           }`}
-                          style={active ? { backgroundColor: uf.accent } : undefined}
                         >
                           {uf.label}
                         </button>
@@ -971,24 +1012,24 @@ export function LobbyScreen({
                   <button
                     type="button"
                     onClick={() => setFighterSheetOpen(true)}
-                    className="h-9 px-3 bg-[#facc15] text-[#0c0b16] border-2 border-[#0c0b16] rounded-lg font-display font-bold uppercase text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    className="h-8 px-2.5 arcade-cta font-display font-bold uppercase text-[10px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     {hero.name}
-                    <ChevronUp className="w-3.5 h-3.5" />
+                    <ChevronUp className="w-3 h-3" />
                   </button>
                 ) : (
-                  <span className="text-[11px] font-bold text-slate-400">
+                  <span className="font-mono-num text-[9px] font-bold uppercase text-[#8b88a8]">
                     300-Pt Balanced Roster
                   </span>
                 )}
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto roster-scroll pt-3 pr-1">
-                <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-2 sm:gap-2.5">
+                <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-2">
                   {filteredHeroIds.map((id) => {
                     const h = HERO_REGISTRY[id];
                     const active = selectedHero === id;
-                    const uniAccent = UNIVERSE_GROUPS.find((g) => g.id === h.universe)?.accent ?? '#facc15';
+                    const uniAccent = UNIVERSE_GROUPS.find((g) => g.id === h.universe)?.accent ?? '#f4c842';
                     return (
                       <button
                         key={id}
@@ -996,18 +1037,18 @@ export function LobbyScreen({
                         onClick={() => handleSelectFighter(id)}
                         aria-label={`Select ${h.name}`}
                         aria-pressed={active}
-                        className={`relative p-2 rounded-xl border-[3px] flex flex-col items-center text-center cursor-pointer transition-transform ${
+                        className={`relative p-2 border flex flex-col items-center text-center cursor-pointer ${
                           active
-                            ? 'bg-[#1e293b] border-[#facc15] comic-shadow-sm'
-                            : 'bg-[#0f172a] border-[#0c0b16] hover:bg-[#1e293b]'
+                            ? 'bg-[#1b334f] border-[#f4c842]'
+                            : 'bg-[#140c21] border-[#3c3a54] hover:border-[#2de2e6]'
                         }`}
                       >
-                        <div className="w-full h-1 rounded-t mb-1" style={{ backgroundColor: uniAccent }} />
-                        <HeroPortrait heroId={id} size={isCompact ? 50 : 64} animated={active} />
-                        <span className="font-display font-bold uppercase text-xs sm:text-sm lg:text-base leading-tight text-white mt-1 truncate w-full">
+                        <div className="w-full h-1 mb-1" style={{ backgroundColor: uniAccent }} />
+                        <HeroPortrait heroId={id} size={isCompact ? 48 : 62} animated={active} />
+                        <span className="font-display font-bold uppercase text-[10px] sm:text-xs leading-tight text-[#eef2f6] mt-1 truncate w-full">
                           {h.name}
                         </span>
-                        <span className="hidden lg:inline text-[10px] text-slate-400 truncate w-full">
+                        <span className="hidden lg:inline font-pixel-body text-[10px] text-[#8b88a8] truncate w-full">
                           {h.archetypeLabel}
                         </span>
                       </button>
@@ -1016,8 +1057,8 @@ export function LobbyScreen({
                 </div>
 
                 {splitScreen && (
-                  <div className="mt-4 pt-3 border-t-2 border-slate-800">
-                    <div className="text-xs font-bold uppercase text-sky-300 mb-2">
+                  <div className="mt-4 pt-3 border-t border-[#3c3a54]">
+                    <div className="font-display text-[10px] font-bold uppercase text-[#2de2e6] mb-2">
                       Player 2 Fighter (Split-Screen)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1026,8 +1067,10 @@ export function LobbyScreen({
                           key={`p2_${id}`}
                           type="button"
                           onClick={() => onSelectP2Hero(id)}
-                          className={`px-2.5 py-1 text-xs font-bold border-2 border-[#0c0b16] rounded cursor-pointer ${
-                            player2Hero === id ? 'bg-[#38bdf8] text-[#0c0b16]' : 'bg-[#1e293b] text-slate-200'
+                          className={`px-2 py-1 text-[10px] font-display font-bold uppercase border cursor-pointer ${
+                            player2Hero === id
+                              ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                              : 'bg-[#140c21] text-[#eef2f6] border-[#3c3a54] hover:border-[#2de2e6]'
                           }`}
                         >
                           {HERO_REGISTRY[id].name}
@@ -1041,23 +1084,24 @@ export function LobbyScreen({
 
             {/* Desktop Right Selected Fighter Stats */}
             {!isCompact && (
-              <aside className="lg:col-span-5 flex flex-col min-h-0 bg-[#0b1120]/94 border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-4 overflow-hidden">
+              <aside className="relative lg:col-span-5 flex flex-col min-h-0 bg-[#0e0817]/92 border border-[#2de2e6]/80 p-4 overflow-hidden">
+                <PixelCorners color="#f4c842" />
                 <div className="flex items-start justify-between gap-2 shrink-0">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#facc15]">
+                    <span className="font-display text-[9px] font-bold uppercase tracking-widest text-[#4de6c5]">
                       {hero.universe} · {hero.mobilityLabel}
                     </span>
-                    <h2 className="font-display font-bold uppercase text-4xl leading-none text-white comic-text-stroke-sm mt-0.5">
+                    <h2 className="font-display font-bold uppercase text-3xl leading-none text-[#eef2f6] pixel-hud-stroke mt-0.5">
                       {hero.name}
                     </h2>
                   </div>
-                  <span className="font-mono-num text-xs font-bold px-2 py-1 bg-[#1e293b] border-2 border-[#0c0b16] rounded text-emerald-300 shrink-0">
+                  <span className="font-mono-num text-[10px] font-bold px-2 py-1 bg-[#140c21] border border-[#4de6c5] text-[#4de6c5] shrink-0">
                     {hero.budget.total} PTS
                   </span>
                 </div>
 
                 <div className="flex-1 min-h-[120px] flex items-center justify-center">
-                  <HeroStage heroId={selectedHero} height={148} scale={2.0} />
+                  <HeroStage heroId={selectedHero} height={156} scale={2.0} />
                 </div>
 
                 <div className="mb-3 shrink-0">{heroStatsBlock}</div>
@@ -1067,9 +1111,9 @@ export function LobbyScreen({
                   type="button"
                   data-start="true"
                   onClick={() => onPlay(selectedHero)}
-                  className="w-full py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] border-[3px] border-[#0c0b16] comic-shadow rounded-xl font-display font-bold uppercase text-xl flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                  className="w-full py-2.5 arcade-cta font-display font-bold uppercase text-base flex items-center justify-center gap-2 cursor-pointer shrink-0"
                 >
-                  <Play className="w-5 h-5 fill-current" />
+                  <Play className="w-4 h-4 fill-current" />
                   Play as {hero.name}
                 </button>
               </aside>
@@ -1079,7 +1123,7 @@ export function LobbyScreen({
 
         {/* ======================== TAB: ARENAS ======================== */}
         {tab === 'arenas' && (
-          <div className="flex-1 min-h-0 flex flex-col gap-3 max-w-[1360px] w-full mx-auto overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 max-w-[1380px] w-full mx-auto overflow-hidden">
             <div
               className={
                 isCompact
@@ -1095,22 +1139,23 @@ export function LobbyScreen({
                     key={id}
                     type="button"
                     onClick={() => onSelectMap(id)}
-                    className={`relative rounded-xl border-[3px] lg:border-[4px] overflow-hidden text-left flex flex-col justify-end p-3.5 lg:p-4 cursor-pointer transition-transform ${
+                    className={`relative border overflow-hidden text-left flex flex-col justify-end cursor-pointer ${
                       isCompact ? 'min-w-[72%] sm:min-w-[46%] h-full snap-center shrink-0' : 'min-h-[240px]'
-                    } ${active ? 'border-[#facc15] comic-shadow' : 'border-[#0c0b16] hover:-translate-y-0.5'}`}
+                    } ${active ? 'border-[#f4c842]' : 'border-[#3c3a54] hover:border-[#2de2e6]'}`}
                   >
-                    <BiomeArtCanvas themeId={id} animated={false} className="absolute inset-0 w-full h-full" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f19]/96 via-[#0b0f19]/50 to-transparent" />
-                    <div className="absolute bottom-0 left-0 right-0 h-1.5" style={{ backgroundColor: t.accent }} />
-                    <div className="relative z-10 space-y-1.5">
-                      <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider" style={{ color: t.accent }}>
+                    <BiomeArtCanvas themeId={id} showLayout animated={false} className="absolute inset-0 w-full h-full" />
+                    <div className="relative z-10 p-3.5 bg-[#0e0817]/92 border-t border-[#3c3a54] space-y-1">
+                      <div
+                        className="font-display text-[9px] font-bold uppercase tracking-wider"
+                        style={{ color: active ? '#f4c842' : '#4de6c5' }}
+                      >
                         {t.timeOfDay} {active ? '· Selected' : ''}
                       </div>
-                      <h3 className="font-display font-bold uppercase text-2xl lg:text-3xl leading-none text-white comic-text-stroke-sm">
+                      <h3 className="font-display font-bold uppercase text-lg lg:text-xl leading-none text-[#eef2f6]">
                         {t.name}
                       </h3>
-                      <p className="text-[11px] lg:text-xs text-slate-200 leading-snug line-clamp-2">{t.tagline}</p>
-                      <div className="text-[10px] lg:text-[11px] font-bold text-[#facc15]">
+                      <p className="font-pixel-body text-xs text-[#8b88a8] leading-snug line-clamp-2">{t.tagline}</p>
+                      <div className="font-mono-num text-[9px] font-bold text-[#2de2e6]">
                         {t.features.join(' · ')}
                       </div>
                     </div>
@@ -1119,12 +1164,13 @@ export function LobbyScreen({
               })}
             </div>
 
-            <div className="bg-[#0b1120]/94 border-[3px] lg:border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl px-3.5 py-2.5 lg:p-4 flex items-center justify-between gap-3 shrink-0">
+            <div className="relative bg-[#0e0817]/94 border border-[#2de2e6]/80 px-3.5 py-2.5 lg:p-4 flex items-center justify-between gap-3 shrink-0">
+              <PixelCorners color="#f4c842" />
               <div className="min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#facc15] truncate">
+                <div className="font-display text-xs font-bold uppercase tracking-wider text-[#f4c842] truncate">
                   {activeMap.name}
                 </div>
-                <p className="hidden lg:block text-xs text-slate-300 mt-0.5">
+                <p className="hidden lg:block font-pixel-body text-xs text-[#8b88a8] mt-0.5">
                   Features destructible props, random Medkit / Energy Orb / Overcharge Shield pickups, and unique terrain hazards.
                 </p>
               </div>
@@ -1132,9 +1178,9 @@ export function LobbyScreen({
                 type="button"
                 data-start="true"
                 onClick={() => onPlay(selectedHero)}
-                className="px-5 lg:px-7 py-2.5 lg:py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] border-[3px] lg:border-[4px] border-[#0c0b16] comic-shadow rounded-xl font-display font-bold uppercase text-base lg:text-xl flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-5 lg:px-7 py-2.5 arcade-cta font-display font-bold uppercase text-sm lg:text-base flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Play className="w-4 h-4 lg:w-5 lg:h-5 fill-current" />
+                <Play className="w-4 h-4 fill-current" />
                 Launch Arena
               </button>
             </div>
@@ -1172,14 +1218,15 @@ export function LobbyScreen({
         {/* ======================== TAB: ONLINE ======================== */}
         {tab === 'online' && (
           <div className="flex-1 min-h-0 flex items-start lg:items-center justify-center max-w-4xl w-full mx-auto overflow-y-auto roster-scroll py-1 lg:py-2">
-            <div className="w-full bg-[#0b1120]/94 border-[3px] lg:border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl p-3.5 lg:p-6 space-y-3 lg:space-y-4">
+            <div className="relative w-full bg-[#0e0817]/94 border border-[#2de2e6]/80 p-3.5 lg:p-5 space-y-3 lg:space-y-4">
+              <PixelCorners color="#f4c842" />
               <div className="flex items-center justify-between gap-2.5 flex-wrap">
                 <div className="min-w-0">
-                  <h2 className="font-display font-bold uppercase text-lg lg:text-3xl text-white comic-text-stroke-sm leading-tight">
+                  <h2 className="font-display font-bold uppercase text-base lg:text-2xl text-[#eef2f6] pixel-hud-stroke leading-tight">
                     Online Multiplayer
                   </h2>
-                  <p className="hidden lg:block text-sm text-slate-300 mt-0.5">
-                    Play <strong className="text-sky-300">{getMultiplayerFormatLabel(teamSize)}</strong> with friends on any device or queue ranked matchmaking at{' '}
+                  <p className="hidden lg:block font-pixel-body text-sm text-[#8b88a8] mt-0.5">
+                    Play <strong className="text-[#2de2e6]">{getMultiplayerFormatLabel(teamSize)}</strong> with friends on any device or queue ranked matchmaking at{' '}
                     <span className="font-bold" style={{ color: myRank.tierDef.primary }}>
                       {myRank.label}
                     </span>
@@ -1187,13 +1234,12 @@ export function LobbyScreen({
                   </p>
                 </div>
 
-                {/* Dropdown on mobile, segmented pills on desktop */}
                 {isCompact ? (
                   <select
                     aria-label="Multiplayer format"
                     value={teamSize}
                     onChange={(e) => onSelectTeamSize(e.target.value as TeamSize)}
-                    className="h-9 px-3 bg-[#020617] border-2 border-[#facc15] rounded-lg font-display font-bold uppercase text-xs text-[#facc15] focus:outline-none"
+                    className="h-8 px-2.5 bg-[#140c21] border border-[#f4c842] font-display font-bold uppercase text-[10px] text-[#f4c842] focus:outline-none"
                   >
                     {TEAM_SIZE_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -1203,7 +1249,7 @@ export function LobbyScreen({
                   </select>
                 ) : (
                   <div
-                    className="flex items-center gap-1 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg p-1"
+                    className="flex items-center gap-1 bg-[#140c21] border border-[#3c3a54] p-1"
                     role="radiogroup"
                     aria-label="Multiplayer format"
                   >
@@ -1216,8 +1262,10 @@ export function LobbyScreen({
                           role="radio"
                           aria-checked={active}
                           onClick={() => onSelectTeamSize(opt.id)}
-                          className={`px-3 py-1.5 rounded text-[11px] font-display font-bold uppercase whitespace-nowrap cursor-pointer ${
-                            active ? 'bg-[#facc15] text-[#0c0b16]' : 'text-slate-300 hover:bg-[#1e293b]'
+                          className={`px-2.5 py-1 text-[10px] font-display font-bold uppercase whitespace-nowrap cursor-pointer border ${
+                            active
+                              ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                              : 'text-[#eef2f6] border-transparent hover:border-[#3c3a54]'
                           }`}
                         >
                           {opt.mpLabel}
@@ -1228,13 +1276,10 @@ export function LobbyScreen({
                 )}
               </div>
 
-              {/* Instant Guest Play OR Google Sign-In */}
               {!profile.isCloudSynced && !guestOnlineReady && !online.active && (
-                <div className="p-3 lg:p-4 bg-sky-950/70 border-2 border-sky-400 rounded-xl space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-display font-bold uppercase text-xs lg:text-sm text-sky-300">
-                      Jump In As Guest Or Sign In
-                    </div>
+                <div className="p-3 bg-[#1b334f]/60 border border-[#2de2e6] space-y-2">
+                  <div className="font-display font-bold uppercase text-[10px] text-[#2de2e6]">
+                    Jump In As Guest Or Sign In
                   </div>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
@@ -1243,14 +1288,14 @@ export function LobbyScreen({
                       onChange={(e) => setGuestName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16))}
                       placeholder="Your Nickname"
                       aria-label="Guest nickname"
-                      className="flex-1 h-9 lg:h-10 px-3 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-display font-bold text-xs lg:text-sm text-white focus:outline-none focus:border-emerald-400"
+                      className="flex-1 h-9 px-3 bg-[#0e0817] border border-[#3c3a54] font-display font-bold text-xs text-[#eef2f6] focus:outline-none focus:border-[#4de6c5]"
                     />
                     <div className="grid grid-cols-2 sm:flex gap-2">
                       <button
                         type="button"
                         disabled={authBusy}
                         onClick={() => onPlayAsGuest(guestName)}
-                        className="px-3.5 h-9 lg:h-10 bg-emerald-400 hover:bg-emerald-300 text-[#0c0b16] font-display font-bold uppercase text-[11px] lg:text-xs border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
+                        className="px-3.5 h-9 bg-[#4de6c5] hover:bg-[#6ef2d6] text-[#0e0817] font-display font-bold uppercase text-[10px] border border-[#0e0817] cursor-pointer whitespace-nowrap disabled:opacity-60"
                       >
                         {authBusy ? 'Connecting...' : 'Play as Guest'}
                       </button>
@@ -1258,7 +1303,7 @@ export function LobbyScreen({
                         type="button"
                         disabled={authBusy}
                         onClick={onSignIn}
-                        className="px-3.5 h-9 lg:h-10 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-[11px] lg:text-xs border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
+                        className="px-3.5 h-9 arcade-cta font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap disabled:opacity-60"
                       >
                         Sign In / Save
                       </button>
@@ -1268,47 +1313,47 @@ export function LobbyScreen({
               )}
 
               {guestOnlineReady && !profile.isCloudSynced && !online.active && (
-                <div className="px-3 py-2 bg-emerald-950/60 border-2 border-emerald-400 rounded-xl flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[11px] lg:text-xs text-emerald-200">
-                    Guest <strong className="text-white">{profile.username}</strong> ready for online rooms &amp; voice chat!
+                <div className="px-3 py-2 bg-[#140c21] border border-[#4de6c5] flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-pixel-body text-xs text-[#4de6c5]">
+                    Guest <strong className="text-[#eef2f6]">{profile.username}</strong> ready for online rooms &amp; voice chat!
                   </div>
                   <button
                     type="button"
                     disabled={authBusy}
                     onClick={onSignIn}
-                    className="px-2.5 py-1 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-[10px] border-2 border-[#0c0b16] rounded cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 arcade-cta font-display font-bold uppercase text-[9px] cursor-pointer whitespace-nowrap"
                   >
                     Create Account
                   </button>
                 </div>
               )}
 
-              {/* Supabase setup banner when env vars aren't configured yet */}
               {!supabaseReady && supabaseNotice && (
-                <div className="p-3 bg-amber-950/70 border-2 border-amber-400 rounded-xl space-y-1">
-                  <div className="font-display font-bold uppercase text-xs text-amber-300">
-                    Connect Supabase For Online Play
+                <div className="px-3 py-2 bg-[#2d183b] border border-[#f4c842] flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-display font-bold uppercase text-[10px] text-[#f4c842] mr-1.5">
+                      Local Mode Active
+                    </span>
+                    <span className="font-pixel-body text-xs text-[#eef2f6] leading-snug">
+                      {supabaseNotice}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-amber-100 leading-snug">
-                    {supabaseNotice} Local &amp; bot matches work right now without setup.
-                  </p>
                 </div>
               )}
 
-              {/* Active Cross-Device Supabase + WebRTC Room */}
               {online.active && online.room ? (
-                <div className="p-3.5 lg:p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-3">
+                <div className="p-3.5 bg-[#140c21] border border-[#f4c842] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div>
-                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase text-slate-400">
+                      <div className="flex items-center gap-2 font-display text-[9px] font-bold uppercase text-[#8b88a8]">
                         <span>Room Code</span>
                         <span
                           className={
                             online.connectionMode === 'p2p'
-                              ? 'text-emerald-300'
+                              ? 'text-[#4de6c5]'
                               : online.connectionMode === 'relay'
-                                ? 'text-sky-300'
-                                : 'text-amber-300'
+                                ? 'text-[#2de2e6]'
+                                : 'text-[#f4c842]'
                           }
                         >
                           ·{' '}
@@ -1320,18 +1365,18 @@ export function LobbyScreen({
                         </span>
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="font-mono-num text-2xl lg:text-3xl text-[#facc15] tracking-widest">
+                        <span className="font-mono-num text-xl lg:text-2xl text-[#f4c842] tracking-widest">
                           {online.room.roomCode}
                         </span>
                         <button
                           type="button"
                           onClick={handleCopyCode}
                           aria-label="Copy room code"
-                          className="p-1.5 lg:p-2 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-white cursor-pointer"
+                          className="p-1.5 bg-[#0e0817] hover:bg-[#1b334f] border border-[#3c3a54] text-[#eef2f6] cursor-pointer"
                         >
-                          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                          {copied ? <Check className="w-3.5 h-3.5 text-[#4de6c5]" /> : <Copy className="w-3.5 h-3.5" />}
                         </button>
-                        <span className="text-[11px] font-display font-bold uppercase text-sky-300">
+                        <span className="text-[10px] font-display font-bold uppercase text-[#2de2e6]">
                           {getMultiplayerFormatLabel(online.room.teamSize)}
                         </span>
                       </div>
@@ -1344,13 +1389,13 @@ export function LobbyScreen({
                         disabled={online.voice.micBusy}
                         aria-label={online.voice.micOn ? 'Turn mic off' : 'Turn mic on'}
                         aria-pressed={online.voice.micOn}
-                        className={`px-2.5 py-1.5 border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
+                        className={`px-2 py-1.5 border text-[10px] font-display font-bold uppercase flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
                           online.voice.micOn
-                            ? 'bg-emerald-400 text-[#0c0b16]'
-                            : 'bg-[#1e293b] hover:bg-[#334155] text-rose-300'
+                            ? 'bg-[#4de6c5] text-[#0e0817] border-[#4de6c5]'
+                            : 'bg-[#0e0817] hover:bg-[#1b334f] text-[#ff8c6b] border-[#3c3a54]'
                         }`}
                       >
-                        {online.voice.micOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                        {online.voice.micOn ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
                         {online.voice.micOn ? 'Mic On' : 'Mic Off'}
                       </button>
                       <button
@@ -1358,60 +1403,63 @@ export function LobbyScreen({
                         onClick={onToggleSpeaker}
                         aria-label={online.voice.speakerOn ? 'Turn speaker off' : 'Turn speaker on'}
                         aria-pressed={online.voice.speakerOn}
-                        className={`px-2.5 py-1.5 border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase flex items-center gap-1 cursor-pointer ${
+                        className={`px-2 py-1.5 border text-[10px] font-display font-bold uppercase flex items-center gap-1 cursor-pointer ${
                           online.voice.speakerOn
-                            ? 'bg-sky-400 text-[#0c0b16]'
-                            : 'bg-[#1e293b] hover:bg-[#334155] text-rose-300'
+                            ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                            : 'bg-[#0e0817] hover:bg-[#1b334f] text-[#ff8c6b] border-[#3c3a54]'
                         }`}
                       >
-                        {online.voice.speakerOn ? <Headphones className="w-3.5 h-3.5" /> : <HeadphoneOff className="w-3.5 h-3.5" />}
+                        {online.voice.speakerOn ? <Headphones className="w-3 h-3" /> : <HeadphoneOff className="w-3 h-3" />}
                         {online.voice.speakerOn ? 'Spkr On' : 'Spkr Off'}
                       </button>
                       <button
                         type="button"
                         onClick={onSwitchRoomTeam}
-                        className="px-2.5 py-1.5 bg-[#1e293b] hover:bg-[#334155] border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase text-white cursor-pointer"
+                        className="px-2 py-1.5 bg-[#0e0817] hover:bg-[#1b334f] border border-[#3c3a54] text-[10px] font-display font-bold uppercase text-[#eef2f6] cursor-pointer"
                       >
                         Switch Team
                       </button>
                       <button
                         type="button"
                         onClick={onToggleRoomReady}
-                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 border-2 border-[#0c0b16] rounded text-[11px] font-bold uppercase text-white cursor-pointer"
+                        className="px-2 py-1.5 bg-[#4de6c5] hover:bg-[#6ef2d6] border border-[#4de6c5] text-[10px] font-display font-bold uppercase text-[#0e0817] cursor-pointer"
                       >
                         {online.players.find((p) => p.uid === online.myUid)?.ready ? 'Ready ✓' : 'Ready Up'}
                       </button>
                       <button
                         type="button"
                         onClick={onLeaveRoom}
-                        className="px-2.5 py-1.5 bg-[#1e293b] hover:bg-rose-900 border-2 border-[#0c0b16] rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1.5 bg-[#0e0817] hover:bg-[#432159] border border-[#ff8c6b] text-[10px] font-display font-bold uppercase text-[#ff8c6b] flex items-center gap-1 cursor-pointer"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
+                        <LogOut className="w-3 h-3" />
                         Leave
                       </button>
                     </div>
                   </div>
                   {online.voice.micError && (
-                    <p className="text-[11px] font-bold text-amber-300">{online.voice.micError}</p>
+                    <p className="font-pixel-body text-xs font-bold text-[#f4c842]">{online.voice.micError}</p>
                   )}
 
-                  {/* Blue Squad vs Red Squad Live Slots */}
-                  <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {([1, 2] as const).map((teamId) => {
                       const perTeam = online.room?.teamSize === 'solo' ? 1 : online.room?.teamSize === 'duo' ? 2 : 3;
                       const teamPlayers = online.players.filter((p) => (teamId === 1 ? p.team !== 2 : p.team === 2));
                       return (
                         <div
                           key={teamId}
-                          className={`p-2.5 lg:p-3 rounded-xl border-[3px] bg-[#020617] space-y-1.5 ${
-                            teamId === 1 ? 'border-sky-400' : 'border-rose-400'
+                          className={`p-2.5 border bg-[#0e0817] space-y-1.5 ${
+                            teamId === 1 ? 'border-[#2de2e6]' : 'border-[#ff8c6b]'
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className={`font-display font-bold uppercase text-xs lg:text-sm ${teamId === 1 ? 'text-sky-300' : 'text-rose-300'}`}>
+                            <span
+                              className={`font-display font-bold uppercase text-[10px] ${
+                                teamId === 1 ? 'text-[#2de2e6]' : 'text-[#ff8c6b]'
+                              }`}
+                            >
                               {teamId === 1 ? 'Blue' : 'Red'}
                             </span>
-                            <span className="font-mono-num text-[10px] text-slate-400">
+                            <span className="font-mono-num text-[9px] text-[#8b88a8]">
                               {teamPlayers.length}/{perTeam}
                             </span>
                           </div>
@@ -1421,10 +1469,10 @@ export function LobbyScreen({
                               return (
                                 <div
                                   key={idx}
-                                  className="px-2 py-1.5 rounded border border-dashed border-slate-700 text-[10px] font-bold text-slate-500 flex items-center justify-between"
+                                  className="px-2 py-1.5 border border-dashed border-[#3c3a54] text-[10px] font-pixel-body text-[#8b88a8] flex items-center justify-between"
                                 >
                                   <span>Slot {idx + 1}</span>
-                                  <span className="text-[9px] uppercase">Bot</span>
+                                  <span className="font-display text-[8px] uppercase">Bot</span>
                                 </div>
                               );
                             }
@@ -1432,15 +1480,15 @@ export function LobbyScreen({
                             return (
                               <div
                                 key={member.uid}
-                                className="px-2 py-1.5 rounded bg-[#0f172a] border border-slate-700 flex items-center gap-2"
+                                className="px-2 py-1.5 bg-[#140c21] border border-[#3c3a54] flex items-center gap-2"
                               >
-                                <HeroPortrait heroId={member.heroId} size={26} />
+                                <HeroPortrait heroId={member.heroId} size={24} />
                                 <div className="min-w-0 flex-1 leading-tight">
-                                  <div className="font-bold text-[11px] text-white truncate">
+                                  <div className="font-display font-bold text-[10px] text-[#eef2f6] truncate">
                                     {member.username}
                                     {member.uid === online.myUid ? ' (You)' : ''}
                                   </div>
-                                  <div className="text-[9px] font-bold truncate" style={{ color: mr.tierDef.primary }}>
+                                  <div className="font-mono-num text-[8px] truncate" style={{ color: mr.tierDef.primary }}>
                                     {mr.label}
                                   </div>
                                 </div>
@@ -1457,40 +1505,40 @@ export function LobbyScreen({
                       type="button"
                       data-start="true"
                       onClick={onStartOnlineMatch}
-                      className="w-full py-2.5 lg:py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg lg:text-xl border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full py-2.5 arcade-cta font-display font-bold uppercase text-sm lg:text-base flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Play className="w-5 h-5 fill-current" />
+                      <Play className="w-4 h-4 fill-current" />
                       Start {getMultiplayerFormatLabel(online.room.teamSize)} Match
                     </button>
                   ) : (
-                    <div className="py-2 text-center text-xs font-bold uppercase tracking-wider text-amber-300 bg-[#020617] border-2 border-slate-700 rounded-lg">
+                    <div className="py-2 text-center font-display text-[10px] font-bold uppercase tracking-wider text-[#f4c842] bg-[#0e0817] border border-[#3c3a54]">
                       Waiting for Host to start...
                     </div>
                   )}
                 </div>
               ) : room.status === 'matchmaking' ? (
-                <div className="p-4 bg-[#0f172a] border-[3px] border-[#facc15] rounded-xl space-y-3">
+                <div className="p-4 bg-[#140c21] border border-[#f4c842] space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[#facc15] border-[3px] border-[#0c0b16] flex items-center justify-center shrink-0">
-                        <Radar className="w-5 h-5 text-[#0c0b16] animate-spin" />
+                      <div className="w-9 h-9 bg-[#f4c842] border border-[#0e0817] flex items-center justify-center shrink-0">
+                        <Radar className="w-4 h-4 text-[#0e0817] animate-spin" />
                       </div>
                       <div>
-                        <div className="font-display font-bold uppercase text-lg text-[#facc15] leading-none">
+                        <div className="font-display font-bold uppercase text-sm text-[#f4c842] leading-none">
                           Finding Match · {room.queueCountdown}s
                         </div>
-                        <div className="text-[11px] text-slate-300 mt-1">
+                        <div className="font-pixel-body text-xs text-[#8b88a8] mt-1">
                           {room.queueStage || 'Scanning open ranked lobbies...'}
                         </div>
                       </div>
                     </div>
-                    <span className="font-mono-num text-sm font-bold text-sky-300 shrink-0">
+                    <span className="font-mono-num text-xs font-bold text-[#2de2e6] shrink-0">
                       {room.members.length}/{room.targetPlayers}
                     </span>
                   </div>
-                  <div className="h-2.5 bg-[#020617] border-2 border-[#0c0b16] rounded overflow-hidden">
+                  <div className="h-2 bg-[#0e0817] border border-[#3c3a54] overflow-hidden">
                     <div
-                      className="h-full bg-[#facc15] transition-all duration-300"
+                      className="h-full bg-[#f4c842]"
                       style={{
                         width: `${Math.min(100, Math.max(12, ((5 - room.queueCountdown) / 5) * 100))}%`,
                       }}
@@ -1501,32 +1549,34 @@ export function LobbyScreen({
                       type="button"
                       data-start="true"
                       onClick={onLaunchMatchNow}
-                      className="flex-1 py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer"
+                      className="flex-1 py-2 arcade-cta font-display font-bold uppercase text-xs flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Play className="w-4 h-4 fill-current" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
                       Drop In Now
                     </button>
                     <button
                       type="button"
                       onClick={onCancelMatchmaking}
-                      className="px-4 py-2.5 bg-[#1e293b] hover:bg-rose-900 text-white font-display font-bold uppercase text-sm border-[3px] border-[#0c0b16] rounded-lg flex items-center gap-1 cursor-pointer"
+                      className="px-4 py-2 bg-[#0e0817] hover:bg-[#432159] text-[#ff8c6b] font-display font-bold uppercase text-xs border border-[#ff8c6b] flex items-center gap-1 cursor-pointer"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-3.5 h-3.5" />
                       Cancel
                     </button>
                   </div>
                 </div>
               ) : room.status === 'hosting' || room.status === 'joined' ? (
-                <div className="p-4 bg-[#0f172a] border-[3px] border-sky-400 rounded-xl space-y-3">
+                <div className="p-4 bg-[#140c21] border border-[#2de2e6] space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Local Same-Browser Room</div>
-                      <span className="font-mono-num text-2xl text-sky-300 tracking-widest">{room.code}</span>
+                      <div className="font-display text-[9px] font-bold uppercase text-[#8b88a8]">
+                        Local Same-Browser Room
+                      </div>
+                      <span className="font-mono-num text-xl text-[#2de2e6] tracking-widest">{room.code}</span>
                     </div>
                     <button
                       type="button"
                       onClick={onLeaveRoom}
-                      className="px-3 py-1.5 bg-[#1e293b] hover:bg-rose-900 border-2 border-[#0c0b16] rounded text-xs font-bold cursor-pointer"
+                      className="px-3 py-1.5 bg-[#0e0817] hover:bg-[#432159] border border-[#ff8c6b] text-[10px] font-display font-bold uppercase text-[#ff8c6b] cursor-pointer"
                     >
                       Leave
                     </button>
@@ -1535,15 +1585,14 @@ export function LobbyScreen({
                     type="button"
                     data-start="true"
                     onClick={() => onPlay(selectedHero)}
-                    className="w-full py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-lg border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+                    className="w-full py-2.5 arcade-cta font-display font-bold uppercase text-sm cursor-pointer"
                   >
                     Launch Match ({getMultiplayerFormatLabel(teamSize)})
                   </button>
                 </div>
               ) : isCompact ? (
-                /* Mobile: Single Clean Tabbed Card instead of 3 stacked boxes! */
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-[#020617] border-2 border-[#0c0b16] rounded-lg">
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-[#140c21] border border-[#3c3a54]">
                     {(
                       [
                         { id: 'host', label: 'Host Room' },
@@ -1555,10 +1604,10 @@ export function LobbyScreen({
                         key={opt.id}
                         type="button"
                         onClick={() => setOnlineActionTab(opt.id)}
-                        className={`h-9 rounded font-display font-bold uppercase text-[11px] cursor-pointer whitespace-nowrap ${
+                        className={`h-8 font-display font-bold uppercase text-[9px] border cursor-pointer whitespace-nowrap ${
                           onlineActionTab === opt.id
-                            ? 'bg-[#facc15] text-[#0c0b16]'
-                            : 'text-slate-300 hover:bg-[#1e293b]'
+                            ? 'bg-[#f4c842] text-[#0e0817] border-[#f4c842]'
+                            : 'text-[#eef2f6] border-transparent hover:border-[#3c3a54]'
                         }`}
                       >
                         {opt.label}
@@ -1567,19 +1616,19 @@ export function LobbyScreen({
                   </div>
 
                   {onlineActionTab === 'host' && (
-                    <div className="p-3 bg-[#0f172a] border-2 border-[#0c0b16] rounded-xl flex items-center justify-between gap-3">
+                    <div className="p-3 bg-[#140c21] border border-[#3c3a54] flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-display font-bold uppercase text-sm text-[#facc15]">
+                        <div className="font-display font-bold uppercase text-xs text-[#f4c842]">
                           Create Friends Room
                         </div>
-                        <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                        <p className="font-pixel-body text-xs text-[#8b88a8] mt-0.5 truncate">
                           {getMultiplayerFormatLabel(teamSize)} on {activeMap.shortName}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={onHostRoom}
-                        className="px-4 h-10 bg-[#facc15] active:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-xs border-[3px] border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-3.5 h-9 arcade-cta font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Host Room
                       </button>
@@ -1587,19 +1636,19 @@ export function LobbyScreen({
                   )}
 
                   {onlineActionTab === 'join' && (
-                    <div className="p-3 bg-[#0f172a] border-2 border-[#0c0b16] rounded-xl flex items-center gap-2">
+                    <div className="p-3 bg-[#140c21] border border-[#3c3a54] flex items-center gap-2">
                       <input
                         type="text"
                         value={joinCode}
                         onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 6))}
-                        className="flex-1 h-10 px-3 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-mono-num text-sm tracking-widest text-white uppercase focus:outline-none focus:border-sky-400"
+                        className="flex-1 h-9 px-3 bg-[#0e0817] border border-[#3c3a54] font-mono-num text-xs tracking-widest text-[#eef2f6] uppercase focus:outline-none focus:border-[#2de2e6]"
                         placeholder="ABC123"
                         aria-label="6-Character Room Code"
                       />
                       <button
                         type="button"
                         onClick={() => onJoinRoom(joinCode)}
-                        className="px-5 h-10 bg-sky-400 active:bg-sky-300 text-[#0c0b16] font-display font-bold uppercase text-xs border-[3px] border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-4 h-9 bg-[#2de2e6] hover:bg-[#5ceef2] text-[#0e0817] font-display font-bold uppercase text-[10px] border border-[#2de2e6] cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Join
                       </button>
@@ -1607,19 +1656,19 @@ export function LobbyScreen({
                   )}
 
                   {onlineActionTab === 'match' && (
-                    <div className="p-3 bg-[#0f172a] border-2 border-[#0c0b16] rounded-xl flex items-center justify-between gap-3">
+                    <div className="p-3 bg-[#140c21] border border-[#3c3a54] flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-display font-bold uppercase text-sm text-white">
+                        <div className="font-display font-bold uppercase text-xs text-[#eef2f6]">
                           Quick Ranked Match
                         </div>
-                        <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                        <p className="font-pixel-body text-xs text-[#8b88a8] mt-0.5 truncate">
                           {getMultiplayerFormatLabel(teamSize)} · {myRank.label}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={onStartMatchmaking}
-                        className="px-4 h-10 bg-[#facc15] active:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-xs border-[3px] border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-3.5 h-9 arcade-cta font-display font-bold uppercase text-[10px] cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Find Match
                       </button>
@@ -1627,67 +1676,66 @@ export function LobbyScreen({
                   )}
                 </div>
               ) : (
-                /* Desktop full 2-card + Quick Matchmaking view */
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl space-y-2.5 flex flex-col justify-between">
+                    <div className="p-4 bg-[#140c21] border border-[#3c3a54] space-y-2.5 flex flex-col justify-between">
                       <div>
-                        <div className="font-display font-bold uppercase text-lg text-[#facc15]">
+                        <div className="font-display font-bold uppercase text-sm text-[#f4c842]">
                           Create Friends Room
                         </div>
-                        <p className="text-[11px] text-slate-300 mt-1">
-                          Hosts a real online <strong className="text-white">{getMultiplayerFormatLabel(teamSize)}</strong> room on {activeMap.shortName}. Share the code with friends on any phone or PC!
+                        <p className="font-pixel-body text-xs text-[#8b88a8] mt-1">
+                          Hosts a real online <strong className="text-[#eef2f6]">{getMultiplayerFormatLabel(teamSize)}</strong> room on {activeMap.shortName}. Share the code with friends on any phone or PC!
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={onHostRoom}
-                        className="w-full py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer"
+                        className="w-full py-2.5 arcade-cta font-display font-bold uppercase text-xs cursor-pointer"
                       >
                         Host {getMultiplayerFormatLabel(teamSize)} Room
                       </button>
                     </div>
 
-                    <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl space-y-2.5">
-                      <div className="font-display font-bold uppercase text-lg text-sky-300">
+                    <div className="p-4 bg-[#140c21] border border-[#3c3a54] space-y-2.5">
+                      <div className="font-display font-bold uppercase text-sm text-[#2de2e6]">
                         Join Friend’s Code
                       </div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-400">
+                      <label className="block font-display text-[9px] font-bold uppercase text-[#8b88a8]">
                         6-Character Room Code
                         <input
                           type="text"
                           value={joinCode}
                           onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 6))}
-                          className="mt-1 w-full h-9 px-3 bg-[#020617] border-2 border-[#0c0b16] rounded font-mono-num text-sm tracking-widest text-white uppercase focus:outline-none focus:border-sky-400"
+                          className="mt-1 w-full h-9 px-3 bg-[#0e0817] border border-[#3c3a54] font-mono-num text-xs tracking-widest text-[#eef2f6] uppercase focus:outline-none focus:border-[#2de2e6]"
                           placeholder="ABC123"
                         />
                       </label>
                       <button
                         type="button"
                         onClick={() => onJoinRoom(joinCode)}
-                        className="w-full py-2 bg-sky-400 hover:bg-sky-300 text-[#0c0b16] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+                        className="w-full py-2 bg-[#2de2e6] hover:bg-[#5ceef2] text-[#0e0817] font-display font-bold uppercase text-xs border border-[#2de2e6] cursor-pointer"
                       >
                         Join Room
                       </button>
                     </div>
                   </div>
 
-                  <div className="p-4 bg-[#0f172a] border-[3px] border-[#0c0b16] rounded-xl flex items-center gap-3">
+                  <div className="p-3.5 bg-[#140c21] border border-[#3c3a54] flex items-center gap-3">
                     <div className="flex-1 min-w-0">
-                      <div className="font-display font-bold uppercase text-lg text-white flex items-center gap-2">
-                        <Radar className="w-4 h-4 text-[#facc15]" />
+                      <div className="font-display font-bold uppercase text-sm text-[#eef2f6] flex items-center gap-2">
+                        <Radar className="w-4 h-4 text-[#f4c842]" />
                         Quick Ranked Matchmaking
                       </div>
-                      <p className="text-[11px] text-slate-300 mt-0.5">
-                        Auto-queues <strong className="text-white">{getMultiplayerFormatLabel(teamSize)}</strong> scaled to <strong style={{ color: myRank.tierDef.primary }}>{myRank.label}</strong> with unique bots filling empty seats.
+                      <p className="font-pixel-body text-xs text-[#8b88a8] mt-0.5">
+                        Auto-queues <strong className="text-[#eef2f6]">{getMultiplayerFormatLabel(teamSize)}</strong> scaled to <strong style={{ color: myRank.tierDef.primary }}>{myRank.label}</strong> with unique bots filling empty seats.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={onStartMatchmaking}
-                      className="px-5 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-[#facc15] font-display font-bold uppercase text-base border-[3px] border-[#0c0b16] rounded-lg flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                      className="px-4 py-2 bg-[#0e0817] hover:bg-[#1b334f] text-[#f4c842] font-display font-bold uppercase text-xs border border-[#f4c842] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Radar className="w-4 h-4" />
+                      <Radar className="w-3.5 h-3.5" />
                       Find Match
                     </button>
                   </div>
@@ -1696,8 +1744,8 @@ export function LobbyScreen({
 
               {(authError || online.error || room.message) && room.status !== 'matchmaking' && (
                 <p
-                  className={`text-xs font-bold ${
-                    authError || online.error || room.status === 'error' ? 'text-rose-400' : 'text-emerald-300'
+                  className={`font-pixel-body text-xs font-bold ${
+                    authError || online.error || room.status === 'error' ? 'text-[#ff8c6b]' : 'text-[#4de6c5]'
                   }`}
                 >
                   {authError || online.error || room.message}
@@ -1705,11 +1753,11 @@ export function LobbyScreen({
               )}
 
               {online.statusText && online.active && (
-                <p className="text-[11px] font-bold text-sky-300">{online.statusText}</p>
+                <p className="font-pixel-body text-xs font-bold text-[#2de2e6]">{online.statusText}</p>
               )}
 
               {!isCompact && (
-                <div className="pt-2 border-t-2 border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="pt-2 border-t border-[#3c3a54] flex items-center justify-between gap-2 font-mono-num text-[9px] text-[#8b88a8]">
                   <span>
                     Cross-Device Sync:{' '}
                     {profile.isCloudSynced
@@ -1718,7 +1766,7 @@ export function LobbyScreen({
                         ? 'Guest Online + Voice Ready'
                         : supabaseReady
                           ? 'Tap Play as Guest or Sign In'
-                          : 'Offline Mode (Add Supabase Env Vars)'}
+                          : 'Local Mode (localStorage fallback)'}
                   </span>
                   <span>Local Split-Screen: P1 WASD · P2 Arrows</span>
                 </div>
@@ -1727,9 +1775,9 @@ export function LobbyScreen({
           </div>
         )}
 
-        {/* Desktop control hint footer (hidden on mobile to eliminate clutter!) */}
+        {/* Minimal centered uppercase pixel control strip */}
         {!isCompact && (
-          <footer className="mt-1.5 text-center text-xs font-bold tracking-wide text-white/80 comic-text-stroke-sm shrink-0">
+          <footer className="mt-1.5 text-center font-mono-num text-[9px] uppercase tracking-wider text-[#8b88a8] shrink-0">
             {splitScreen
               ? 'P1: WASD Fly/Move · F Fire · E Skill · Q Ult  |  P2: Arrows Fly/Move · / Fire · . Skill · , Ult · Esc Pause'
               : 'WASD Move/Fly · Mouse Aim · LMB Primary · E / RMB Signature · Q Ultimate · Shift Dash · Esc Pause'}
@@ -1738,43 +1786,41 @@ export function LobbyScreen({
       </div>
 
       {/* =================================================================
-          MOBILE DROP-UP SHEET: Match Setup (Mode, Team Size, Map, Skills)
+          MOBILE DROP-UP SHEET: Match Setup (Sharp 0px arcade drawer)
          ================================================================= */}
       {isCompact && setupSheetOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center"
+          className="fixed inset-0 z-40 bg-[#0e0817]/80 flex items-end justify-center"
           onClick={() => setSetupSheetOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Match setup"
         >
           <div
-            className="animate-sheet-up w-full max-w-2xl max-h-[88dvh] bg-[#0b1120] border-t-[4px] border-x-[4px] border-[#0c0b16] rounded-t-2xl p-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col gap-3 overflow-y-auto roster-scroll"
+            className="animate-sheet-up relative w-full max-w-2xl max-h-[88dvh] bg-[#0e0817] border-t border-x border-[#2de2e6] p-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col gap-3 overflow-y-auto roster-scroll"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto -mt-1" aria-hidden="true" />
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display font-bold uppercase text-lg text-[#facc15]">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#3c3a54]">
+              <span className="font-display font-bold uppercase text-sm text-[#f4c842]">
                 Match Setup
               </span>
               <button
                 type="button"
                 onClick={() => setSetupSheetOpen(false)}
                 aria-label="Close match setup"
-                className="w-8 h-8 rounded-lg bg-[#1e293b] border-2 border-[#0c0b16] flex items-center justify-center text-white cursor-pointer"
+                className="w-7 h-7 bg-[#140c21] border border-[#3c3a54] hover:border-[#2de2e6] flex items-center justify-center text-[#eef2f6] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Clean dropdowns row for Mode, Team Size & Arena */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              <label className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
                 Game Mode
                 <select
                   value={selectedMode}
                   onChange={(e) => onSelectMode(e.target.value as GameModeId)}
-                  className="mt-1 w-full h-10 px-2.5 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-display font-bold text-xs text-white focus:outline-none focus:border-[#facc15]"
+                  className="mt-1 w-full h-9 px-2.5 bg-[#140c21] border border-[#3c3a54] font-display font-bold uppercase text-[10px] text-[#eef2f6] focus:outline-none focus:border-[#f4c842]"
                 >
                   {MODE_OPTIONS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -1784,12 +1830,12 @@ export function LobbyScreen({
                 </select>
               </label>
 
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              <label className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
                 Team Size
                 <select
                   value={teamSize}
                   onChange={(e) => onSelectTeamSize(e.target.value as TeamSize)}
-                  className="mt-1 w-full h-10 px-2.5 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-display font-bold text-xs text-white focus:outline-none focus:border-sky-400"
+                  className="mt-1 w-full h-9 px-2.5 bg-[#140c21] border border-[#3c3a54] font-display font-bold uppercase text-[10px] text-[#eef2f6] focus:outline-none focus:border-[#2de2e6]"
                 >
                   {TEAM_SIZE_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -1799,12 +1845,12 @@ export function LobbyScreen({
                 </select>
               </label>
 
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              <label className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
                 Arena Map
                 <select
                   value={selectedMap}
                   onChange={(e) => onSelectMap(e.target.value as MapThemeId)}
-                  className="mt-1 w-full h-10 px-2.5 bg-[#020617] border-2 border-[#0c0b16] rounded-lg font-display font-bold text-xs text-white focus:outline-none focus:border-[#facc15]"
+                  className="mt-1 w-full h-9 px-2.5 bg-[#140c21] border border-[#3c3a54] font-display font-bold uppercase text-[10px] text-[#eef2f6] focus:outline-none focus:border-[#f4c842]"
                 >
                   {MAP_THEME_IDS.map((mid) => (
                     <option key={mid} value={mid}>
@@ -1815,14 +1861,15 @@ export function LobbyScreen({
               </label>
             </div>
 
-            {/* Compact Quick Toggles Row */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={onToggleSplitScreen}
                 aria-pressed={splitScreen}
-                className={`h-9 px-3 rounded-lg border-2 border-[#0c0b16] font-bold uppercase text-[10px] cursor-pointer ${
-                  splitScreen ? 'bg-[#38bdf8] text-[#0c0b16]' : 'bg-[#1e293b] text-slate-200'
+                className={`h-8 px-3 border font-display font-bold uppercase text-[9px] cursor-pointer ${
+                  splitScreen
+                    ? 'bg-[#2de2e6] text-[#0e0817] border-[#2de2e6]'
+                    : 'bg-[#140c21] text-[#eef2f6] border-[#3c3a54]'
                 }`}
               >
                 Split-Screen: {splitScreen ? 'ON' : 'OFF'}
@@ -1831,10 +1878,10 @@ export function LobbyScreen({
               <button
                 type="button"
                 onClick={() => setShowSheetSkills((v) => !v)}
-                className="h-9 px-3 rounded-lg bg-[#1e293b] border-2 border-[#0c0b16] text-slate-200 font-bold uppercase text-[10px] flex items-center gap-1 cursor-pointer"
+                className="h-8 px-3 bg-[#140c21] border border-[#3c3a54] text-[#eef2f6] font-display font-bold uppercase text-[9px] flex items-center gap-1 cursor-pointer"
               >
                 {hero.name} Skills
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showSheetSkills ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3 h-3 ${showSheetSkills ? 'rotate-180' : ''}`} />
               </button>
             </div>
 
@@ -1844,7 +1891,7 @@ export function LobbyScreen({
               <button
                 type="button"
                 onClick={() => setSetupSheetOpen(false)}
-                className="h-11 px-5 bg-[#1e293b] text-white border-[3px] border-[#0c0b16] rounded-xl font-display font-bold uppercase text-sm cursor-pointer"
+                className="h-10 px-4 bg-[#140c21] text-[#eef2f6] border border-[#3c3a54] font-display font-bold uppercase text-[10px] cursor-pointer"
               >
                 Done
               </button>
@@ -1855,9 +1902,9 @@ export function LobbyScreen({
                   setSetupSheetOpen(false);
                   onPlay(selectedHero);
                 }}
-                className="flex-1 h-11 bg-[#facc15] active:bg-[#fde047] text-[#0c0b16] border-[3px] border-[#0c0b16] comic-shadow-sm rounded-xl font-display font-bold uppercase text-lg flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 h-10 arcade-cta font-display font-bold uppercase text-sm flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Play className="w-5 h-5 fill-current" />
+                <Play className="w-4 h-4 fill-current" />
                 Play Match
               </button>
             </div>
@@ -1870,25 +1917,24 @@ export function LobbyScreen({
          ================================================================= */}
       {isCompact && fighterSheetOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center"
+          className="fixed inset-0 z-40 bg-[#0e0817]/80 flex items-end justify-center"
           onClick={() => setFighterSheetOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label={`${hero.name} details`}
         >
           <div
-            className="animate-sheet-up w-full max-w-xl max-h-[86dvh] bg-[#0b1120] border-t-[4px] border-x-[4px] border-[#0c0b16] rounded-t-2xl p-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col gap-3 overflow-y-auto roster-scroll"
+            className="animate-sheet-up relative w-full max-w-xl max-h-[86dvh] bg-[#0e0817] border-t border-x border-[#2de2e6] p-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] flex flex-col gap-3 overflow-y-auto roster-scroll"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto -mt-1" aria-hidden="true" />
-            <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-2.5 pb-1.5 border-b border-[#3c3a54]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <HeroPortrait heroId={selectedHero} size={44} animated />
+                <HeroPortrait heroId={selectedHero} size={42} animated />
                 <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase text-[#facc15]">
+                  <div className="font-display text-[9px] font-bold uppercase text-[#4de6c5]">
                     {hero.universe} · {hero.mobilityLabel}
                   </div>
-                  <h2 className="font-display font-bold uppercase text-2xl leading-none text-white truncate">
+                  <h2 className="font-display font-bold uppercase text-lg leading-none text-[#eef2f6] truncate">
                     {hero.name}
                   </h2>
                 </div>
@@ -1897,9 +1943,9 @@ export function LobbyScreen({
                 type="button"
                 onClick={() => setFighterSheetOpen(false)}
                 aria-label="Close fighter details"
-                className="w-8 h-8 rounded-lg bg-[#1e293b] border-2 border-[#0c0b16] flex items-center justify-center text-white cursor-pointer shrink-0"
+                className="w-7 h-7 bg-[#140c21] border border-[#3c3a54] hover:border-[#2de2e6] flex items-center justify-center text-[#eef2f6] cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
@@ -1915,9 +1961,9 @@ export function LobbyScreen({
                 setFighterSheetOpen(false);
                 onPlay(selectedHero);
               }}
-              className="w-full h-11 bg-[#facc15] active:bg-[#fde047] text-[#0c0b16] border-[3px] border-[#0c0b16] comic-shadow-sm rounded-xl font-display font-bold uppercase text-lg flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full h-10 arcade-cta font-display font-bold uppercase text-sm flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Play className="w-5 h-5 fill-current" />
+              <Play className="w-4 h-4 fill-current" />
               Play as {hero.name}
             </button>
           </div>

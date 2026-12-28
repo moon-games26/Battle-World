@@ -15,7 +15,7 @@
 --   4. Redeploy your Vercel app after adding the environment variables.
 -- =============================================================================
 
-create extension if not exists pgcrypto;
+-- Note: gen_random_uuid() is built into PostgreSQL 13+ (no extension needed).
 
 -- -----------------------------------------------------------------------------
 -- 1. TABLES
@@ -24,7 +24,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   uid uuid primary key references auth.users(id) on delete cascade,
   username text not null check (char_length(username) between 3 and 16 and username ~ '^[A-Za-z0-9_-]+$'),
-  username_lower text not null unique check (char_length(username_lower) between 3 and 16 and username_lower = lower(username) and username_lower ~ '^[a-z0-9_-]+$'),
+  username_lower text not null unique check (char_length(username_lower) between 3 and 16 and username_lower ~ '^[a-z0-9_-]+$'),
   tag text not null default '1000' check (tag ~ '^[0-9]{4}$'),
   avatar_hero text not null default 'ironman' check (avatar_hero in ('ironman','superman','drdoom','thor','batman','spiderman','goku','vegeta','naruto')),
   title text not null default 'Rookie Brawler' check (char_length(title) between 2 and 28),
@@ -42,7 +42,8 @@ create table if not exists public.profiles (
   favorite_hero text not null default 'ironman' check (favorite_hero in ('ironman','superman','drdoom','thor','batman','spiderman','goku','vegeta','naruto')),
   season integer not null default 1 check (season >= 1),
   updated_at timestamptz not null default now(),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint profiles_username_lower_matches check (username_lower = lower(username))
 );
 
 create index if not exists idx_profiles_rp_desc on public.profiles (rp desc, wins desc);
@@ -515,6 +516,14 @@ begin
 end;
 $$;
 
+-- Explicit grants so authenticated users (and guests) can access RLS-protected tables
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.profiles to authenticated;
+grant select on table public.friends to authenticated;
+grant select, insert on table public.match_records to authenticated;
+grant select, insert, update, delete on table public.online_rooms to authenticated;
+grant select, insert, update, delete on table public.room_players to authenticated;
+
 grant execute on function public.send_friend_request(uuid) to authenticated;
 grant execute on function public.accept_friend_request(uuid) to authenticated;
 grant execute on function public.remove_friend(uuid) to authenticated;
@@ -529,11 +538,11 @@ begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     begin
       alter publication supabase_realtime add table public.online_rooms;
-    exception when duplicate_object then null;
+    exception when others then null;
     end;
     begin
       alter publication supabase_realtime add table public.room_players;
-    exception when duplicate_object then null;
+    exception when others then null;
     end;
   end if;
 end $$;

@@ -1,13 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-function readEnv(key: string): string {
-  const val = import.meta.env?.[key];
-  return typeof val === 'string' ? val.trim() : '';
-}
+export type BackendMode = 'supabase' | 'local';
 
-const rawUrl = readEnv('VITE_SUPABASE_URL').replace(/\/+$/, '');
-const rawAnonKey =
-  readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('VITE_SUPABASE_PUBLISHABLE_KEY');
+// Literal static reads are required so Vite replaces import.meta.env.* at build time (e.g. on Vercel).
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+const rawAnonKey = (
+  import.meta.env.VITE_SUPABASE_ANON_KEY ??
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+  ''
+).trim();
 
 function validateSupabaseUrl(url: string): boolean {
   if (!url) return false;
@@ -22,15 +23,17 @@ function validateSupabaseUrl(url: string): boolean {
 export const isSupabaseConfigured: boolean =
   Boolean(rawAnonKey) && validateSupabaseUrl(rawUrl);
 
+export const backendMode: BackendMode = isSupabaseConfigured ? 'supabase' : 'local';
+
 export function getSupabaseConfigIssue(): string | null {
   if (isSupabaseConfigured) return null;
   if (!rawUrl && !rawAnonKey) {
-    return 'Supabase is not connected yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel → Settings → Environment Variables, then redeploy.';
+    return 'Running in Local Mode (localStorage). Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect Supabase for cross-device online play.';
   }
   if (!rawUrl || !validateSupabaseUrl(rawUrl)) {
-    return 'VITE_SUPABASE_URL is missing or invalid. Copy the Project URL from Supabase → Settings → API.';
+    return 'Running in Local Mode: VITE_SUPABASE_URL is missing or invalid.';
   }
-  return 'VITE_SUPABASE_ANON_KEY is missing. Copy the public anon/publishable key from Supabase → Settings → API.';
+  return 'Running in Local Mode: VITE_SUPABASE_ANON_KEY is missing.';
 }
 
 let cachedClient: SupabaseClient | null = null;
@@ -39,7 +42,7 @@ export function getSupabase(): SupabaseClient {
   if (!isSupabaseConfigured) {
     throw new Error(
       getSupabaseConfigIssue() ??
-        'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
+        'Supabase is not configured. Running in Local Mode.'
     );
   }
   if (!cachedClient) {

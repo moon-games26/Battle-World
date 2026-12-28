@@ -6,6 +6,17 @@ import type { MatchSnapshot } from '../game/types';
 import { HeroPortrait } from './HeroPortrait';
 import { RankBadge } from './RankBadge';
 
+function PixelCorners({ color = '#f4c842' }: { color?: string }) {
+  return (
+    <>
+      <span className="pointer-events-none absolute -top-px -left-px w-2 h-2 border-t-2 border-l-2" style={{ borderColor: color }} aria-hidden="true" />
+      <span className="pointer-events-none absolute -top-px -right-px w-2 h-2 border-t-2 border-r-2" style={{ borderColor: color }} aria-hidden="true" />
+      <span className="pointer-events-none absolute -bottom-px -left-px w-2 h-2 border-b-2 border-l-2" style={{ borderColor: color }} aria-hidden="true" />
+      <span className="pointer-events-none absolute -bottom-px -right-px w-2 h-2 border-b-2 border-r-2" style={{ borderColor: color }} aria-hidden="true" />
+    </>
+  );
+}
+
 interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
@@ -20,25 +31,26 @@ export function PauseModal({
   onTitle,
 }: PauseModalProps) {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-[#0b1020]/78">
-      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto roster-scroll p-4 sm:p-6 bg-[#111827] border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl flex flex-col items-center gap-3 sm:gap-4">
-        <h2 className="font-display font-bold text-3xl sm:text-4xl text-white comic-text-stroke-sm">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-[#0e0817]/82">
+      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto roster-scroll p-5 bg-[#0e0817] border border-[#2de2e6] flex flex-col items-center gap-4">
+        <PixelCorners color="#f4c842" />
+        <h2 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#eef2f6] pixel-hud-stroke">
           Paused
         </h2>
 
-        <div className="w-full flex flex-col gap-2.5">
+        <div className="w-full flex flex-col gap-2">
           <button
             type="button"
             onClick={onResume}
-            className="w-full flex items-center justify-center gap-2 py-3 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold text-xl border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 py-3 arcade-cta font-display font-bold uppercase text-lg tracking-wider cursor-pointer"
           >
-            <Play className="w-5 h-5 fill-current" />
+            <Play className="w-4 h-4 fill-current" />
             Resume
           </button>
           <button
             type="button"
             onClick={onRestart}
-            className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-white font-display font-bold text-lg border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#140c21] hover:bg-[#1b334f] text-[#eef2f6] font-display font-bold uppercase text-sm border border-[#3c3a54] hover:border-[#2de2e6] cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             Restart Match
@@ -46,7 +58,7 @@ export function PauseModal({
           <button
             type="button"
             onClick={onSelectFighter}
-            className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-white font-display font-bold text-lg border-[3px] border-[#0c0b16] rounded-lg cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#140c21] hover:bg-[#1b334f] text-[#eef2f6] font-display font-bold uppercase text-sm border border-[#3c3a54] hover:border-[#2de2e6] cursor-pointer"
           >
             <Users className="w-4 h-4" />
             Change Fighter
@@ -54,7 +66,7 @@ export function PauseModal({
           <button
             type="button"
             onClick={onTitle}
-            className="w-full py-2 text-sm font-bold text-slate-400 hover:text-white cursor-pointer"
+            className="w-full py-2 font-mono-num text-xs font-bold uppercase tracking-wider text-[#8b88a8] hover:text-[#f4c842] cursor-pointer"
           >
             Return to Lobby
           </button>
@@ -93,41 +105,44 @@ export function ResultModal({
   const map = getMapTheme(result.mapTheme);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-[#0b1020]/82">
-      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto roster-scroll p-4 sm:p-5 bg-[#111827] border-[4px] border-[#0c0b16] comic-shadow-lg rounded-xl flex flex-col items-center text-center gap-2.5 sm:gap-3">
-        <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 flex-wrap justify-center">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-[#0e0817]/86">
+      <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto roster-scroll p-4 sm:p-5 bg-[#0e0817] border border-[#2de2e6] flex flex-col items-center text-center gap-3">
+        <PixelCorners color={isVictory ? '#f4c842' : '#ff8c6b'} />
+        <div className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-[#8b88a8] flex items-center gap-1.5 flex-wrap justify-center">
           <span>{MODE_LABELS[result.mode]}</span>
           <span>·</span>
           <span>{map.name}</span>
           {lobbyRankLabel && (
             <>
               <span>·</span>
-              <span className="text-[#facc15]">{lobbyRankLabel} Lobby</span>
+              <span className="text-[#f4c842]">{lobbyRankLabel} Lobby</span>
             </>
           )}
         </div>
 
         <h2
-          className={`font-display font-bold text-4xl sm:text-5xl leading-none comic-text-stroke ${
-            isVictory ? 'text-[#facc15]' : 'text-rose-400'
+          className={`font-display font-bold uppercase text-4xl sm:text-5xl leading-none pixel-hud-stroke ${
+            isVictory ? 'text-[#f4c842]' : 'text-[#ff8c6b]'
           }`}
         >
           {isVictory ? 'VICTORY!' : 'DEFEAT'}
         </h2>
 
-        <p className="text-xs sm:text-sm font-bold text-slate-200">{result.winnerLabel}</p>
+        <p className="font-pixel-body text-sm text-[#eef2f6]">{result.winnerLabel}</p>
 
         <div className="flex flex-col items-center">
           <HeroPortrait heroId={result.heroId} size={72} animated />
-          <p className="font-display font-bold text-lg sm:text-xl text-white mt-1">{hero.name}</p>
+          <p className="font-display font-bold uppercase text-lg sm:text-xl text-[#eef2f6] mt-1">
+            {hero.name}
+          </p>
         </div>
 
-        <div className="w-full grid grid-cols-3 gap-2.5 pt-1">
-          <div className="p-2.5 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+        <div className="w-full grid grid-cols-3 gap-2 pt-1">
+          <div className="p-2.5 bg-[#140c21] border border-[#3c3a54]">
+            <div className="font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
               {result.mode === 'core' ? 'Core Pts' : result.mode === 'boss' ? 'Wave' : 'KOs'}
             </div>
-            <div className="font-mono-num text-2xl text-[#facc15]">
+            <div className="font-mono-num text-2xl text-[#f4c842]">
               {result.mode === 'core'
                 ? result.coreScore
                 : result.mode === 'boss'
@@ -135,39 +150,39 @@ export function ResultModal({
                   : result.kills}
             </div>
           </div>
-          <div className="p-2.5 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="p-2.5 bg-[#140c21] border border-[#3c3a54]">
+            <div className="font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
               Damage
             </div>
-            <div className="font-mono-num text-2xl text-white">{result.damageDealt}</div>
+            <div className="font-mono-num text-2xl text-[#eef2f6]">{result.damageDealt}</div>
           </div>
-          <div className="p-2.5 bg-[#0f172a] border-2 border-[#0c0b16] rounded-lg">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="p-2.5 bg-[#140c21] border border-[#3c3a54]">
+            <div className="font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#8b88a8]">
               Time
             </div>
-            <div className="font-mono-num text-2xl text-sky-300">{result.survivalTime}s</div>
+            <div className="font-mono-num text-2xl text-[#2de2e6]">{result.survivalTime}s</div>
           </div>
         </div>
 
         {rpBreakdown && (
           <div
-            className="w-full p-3 bg-[#0b1120] border-[3px] rounded-xl text-left space-y-2"
+            className="w-full p-3 bg-[#140c21] border text-left space-y-2"
             style={{
               borderColor: rpBreakdown.promoted
-                ? '#facc15'
+                ? '#f4c842'
                 : rpBreakdown.demoted
-                  ? '#ef4444'
+                  ? '#ff8c6b'
                   : rpBreakdown.newRank.tierDef.primary,
             }}
           >
             {rpBreakdown.promoted && (
-              <div className="px-2 py-1 bg-[#facc15] text-[#0c0b16] font-display font-bold uppercase text-xs text-center rounded flex items-center justify-center gap-1 tracking-wider">
+              <div className="px-2 py-1 bg-[#f4c842] text-[#0e0817] font-display font-bold uppercase text-xs text-center flex items-center justify-center gap-1 tracking-wider">
                 <Trophy className="w-3.5 h-3.5" />
                 PROMOTED TO {rpBreakdown.newRank.label}!
               </div>
             )}
             {rpBreakdown.demoted && (
-              <div className="px-2 py-1 bg-rose-600/90 text-white font-display font-bold uppercase text-xs text-center rounded tracking-wider">
+              <div className="px-2 py-1 bg-[#ff8c6b] text-[#0e0817] font-display font-bold uppercase text-xs text-center tracking-wider">
                 Demoted to {rpBreakdown.newRank.label}
               </div>
             )}
@@ -185,14 +200,14 @@ export function ResultModal({
                   >
                     {rpBreakdown.newRank.label}
                   </div>
-                  <div className="font-mono-num text-[11px] text-slate-300 mt-0.5">
+                  <div className="font-mono-num text-[11px] text-[#eef2f6] mt-0.5">
                     {rpBreakdown.newRp.toLocaleString()} RP
                   </div>
                 </div>
               </div>
               <div
                 className={`flex items-center gap-0.5 font-mono-num text-xl font-extrabold shrink-0 ${
-                  rpBreakdown.delta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  rpBreakdown.delta >= 0 ? 'text-[#4de6c5]' : 'text-[#ff8c6b]'
                 }`}
               >
                 {rpBreakdown.delta >= 0 ? (
@@ -206,7 +221,7 @@ export function ResultModal({
 
             {/* Division Progress Bar */}
             <div className="space-y-1">
-              <div className="h-2.5 bg-[#020617] border border-[#0c0b16] rounded overflow-hidden">
+              <div className="h-2 bg-[#0e0817] border border-[#3c3a54] overflow-hidden">
                 <div
                   className="h-full transition-all duration-700 ease-out"
                   style={{
@@ -215,7 +230,7 @@ export function ResultModal({
                   }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-400">
+              <div className="flex items-center justify-between text-[9px] font-mono-num text-[#8b88a8]">
                 <span>
                   {rpBreakdown.newRank.isMaxTier
                     ? 'MAX TIER'
@@ -245,12 +260,12 @@ export function ResultModal({
               ].map((item) => (
                 <div
                   key={item.label}
-                  className="px-2 py-1 bg-[#020617] border border-slate-800 rounded flex items-center justify-between gap-1"
+                  className="px-2 py-1 bg-[#0e0817] border border-[#3c3a54] flex items-center justify-between gap-1"
                 >
-                  <span className="text-slate-400 truncate">{item.label}</span>
+                  <span className="text-[#8b88a8] truncate">{item.label}</span>
                   <span
                     className={`font-mono-num font-bold shrink-0 ${
-                      item.sign === '-' ? 'text-rose-400' : 'text-emerald-300'
+                      item.sign === '-' ? 'text-[#ff8c6b]' : 'text-[#4de6c5]'
                     }`}
                   >
                     {item.sign}
@@ -267,7 +282,7 @@ export function ResultModal({
             type="button"
             data-start="true"
             onClick={onRematch}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-[#facc15] hover:bg-[#fde047] text-[#0c0b16] font-display font-bold text-xl border-[3px] border-[#0c0b16] comic-shadow-sm rounded-lg cursor-pointer"
+            className="flex-1 flex items-center justify-center gap-2 py-2.5 arcade-cta font-display font-bold uppercase text-lg tracking-wider cursor-pointer"
           >
             <RotateCcw className="w-4 h-4 stroke-[2.5]" />
             Rematch
@@ -275,7 +290,7 @@ export function ResultModal({
           <button
             type="button"
             onClick={onSelectFighter}
-            className="px-4 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-white font-display font-bold text-base border-[3px] border-[#0c0b16] rounded-lg cursor-pointer whitespace-nowrap"
+            className="px-4 py-2.5 bg-[#140c21] hover:bg-[#1b334f] text-[#eef2f6] font-display font-bold uppercase text-sm border border-[#3c3a54] hover:border-[#2de2e6] cursor-pointer whitespace-nowrap"
           >
             Fighters
           </button>
@@ -283,7 +298,7 @@ export function ResultModal({
             <button
               type="button"
               onClick={onViewRank}
-              className="px-3.5 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-[#facc15] font-display font-bold text-base border-[3px] border-[#0c0b16] rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+              className="px-3.5 py-2.5 bg-[#140c21] hover:bg-[#1b334f] text-[#f4c842] font-display font-bold uppercase text-sm border border-[#3c3a54] hover:border-[#f4c842] cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
             >
               <Trophy className="w-4 h-4" />
               Rank

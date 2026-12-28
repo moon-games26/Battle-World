@@ -46,14 +46,6 @@ export function AuthModal({
     e.preventDefault();
     setLocalError('');
 
-    if (!supabaseReady) {
-      setLocalError(
-        supabaseNotice ||
-          'Supabase is not connected yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel, then redeploy.'
-      );
-      return;
-    }
-
     const cleanEmail = email.trim().toLowerCase();
     if (!SIMPLE_EMAIL_RE.test(cleanEmail)) {
       setLocalError('Please enter a valid email address.');

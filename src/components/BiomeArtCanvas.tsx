@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
-import { getMapTheme } from '../game/arena';
+import { drawCosmicBackdrop } from '../game/cosmicArt';
+import { drawArenaScenePreview } from '../game/worldArt';
 import type { MapThemeId } from '../game/types';
-import { drawParallaxBackdrop } from '../game/worldArt';
 
 interface BiomeArtCanvasProps {
   themeId: MapThemeId;
   mini?: boolean;
   animated?: boolean;
+  /** When true, renders the actual playable arena layout (platforms, bridges, rifts, wind, lanterns, props) 1:1 over the Bayer 4x4 backdrop. */
+  showLayout?: boolean;
   className?: string;
 }
 
@@ -14,6 +16,7 @@ export function BiomeArtCanvas({
   themeId,
   mini = false,
   animated = false,
+  showLayout = false,
   className = '',
 }: BiomeArtCanvasProps) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -23,7 +26,7 @@ export function BiomeArtCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const theme = getMapTheme(themeId);
+
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -31,23 +34,30 @@ export function BiomeArtCanvas({
 
     const draw = (t: number) => {
       const rect = canvas.getBoundingClientRect();
-      const w = Math.max(100, Math.floor(rect.width));
-      const h = Math.max(60, Math.floor(rect.height));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
+      const w = Math.max(80, Math.floor(rect.width));
+      const h = Math.max(48, Math.floor(rect.height));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const camX = shouldAnimate ? 1100 + Math.sin(t * 0.2) * 260 : 1100;
-      const camY = shouldAnimate ? 560 + Math.cos(t * 0.16) * 40 : 560;
-      drawParallaxBackdrop(ctx, w, h, theme, t, camX, camY, { mini });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      if (showLayout) {
+        drawArenaScenePreview(ctx, w, h, themeId, t, { mini });
+      } else {
+        drawCosmicBackdrop(ctx, w, h, themeId, t, { mini });
+      }
     };
 
     let rafId = 0;
     const start = performance.now();
+    let lastDraw = 0;
     const loop = (now: number) => {
-      draw((now - start) / 1000);
+      // Subtle low-fi ~10fps twinkle cadence so stars feel authentic & CPU stays light
+      if (now - lastDraw >= 100 || lastDraw === 0) {
+        lastDraw = now;
+        draw((now - start) / 1000);
+      }
       if (shouldAnimate) rafId = requestAnimationFrame(loop);
     };
     loop(start);
@@ -60,12 +70,12 @@ export function BiomeArtCanvas({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
     };
-  }, [themeId, mini, animated]);
+  }, [themeId, mini, animated, showLayout]);
 
   return (
     <canvas
       ref={ref}
-      className={`block pointer-events-none select-none ${className}`}
+      className={`block pointer-events-none select-none pixel-crisp ${className}`}
       aria-hidden="true"
     />
   );

@@ -1,188 +1,468 @@
-import type { MapTheme } from './types';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  createArena,
+  getMapTheme,
+  getPlatformBottomY,
+  getPlatformSurfaceY,
+} from './arena';
+import {
+  COSMIC_PALETTE,
+  hexToRgb,
+  pickDitheredIndex,
+  sampleBayerThreshold,
+  type RgbColor,
+} from './cosmicArt';
+import type {
+  DestructibleProp,
+  EnergyRift,
+  HangingLantern,
+  JumpPad,
+  MapTheme,
+  MapThemeId,
+  Platform,
+  WindCurrent,
+} from './types';
 
 const skyCache = new Map<string, HTMLCanvasElement>();
+const arenaPreviewCache = new Map<MapThemeId, ReturnType<typeof createArena>>();
+
+function getCachedPreviewArena(themeId: MapThemeId) {
+  let arena = arenaPreviewCache.get(themeId);
+  if (!arena) {
+    arena = createArena(themeId, 42);
+    arenaPreviewCache.set(themeId, arena);
+  }
+  return arena;
+}
+
+function hash2d(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function setPixel(
+  data: Uint8ClampedArray,
+  pw: number,
+  ph: number,
+  x: number,
+  y: number,
+  c: RgbColor
+): void {
+  if (x < 0 || y < 0 || x >= pw || y >= ph) return;
+  const idx = (y * pw + x) * 4;
+  data[idx] = c.r;
+  data[idx + 1] = c.g;
+  data[idx + 2] = c.b;
+  data[idx + 3] = 255;
+}
+
+function blendPixel(
+  data: Uint8ClampedArray,
+  pw: number,
+  ph: number,
+  x: number,
+  y: number,
+  c: RgbColor,
+  alpha: number
+): void {
+  if (x < 0 || y < 0 || x >= pw || y >= ph) return;
+  const idx = (y * pw + x) * 4;
+  const inv = 1 - alpha;
+  data[idx] = Math.round(data[idx] * inv + c.r * alpha);
+  data[idx + 1] = Math.round(data[idx + 1] * inv + c.g * alpha);
+  data[idx + 2] = Math.round(data[idx + 2] * inv + c.b * alpha);
+  data[idx + 3] = 255;
+}
+
+function drawPixelTickHalo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  angleOffset: number,
+  sz: number
+): void {
+  ctx.fillStyle = color;
+  for (let i = 0; i < 8; i++) {
+    const a = angleOffset + (i * Math.PI) / 4;
+    const x = Math.round(cx + Math.cos(a) * r - sz * 0.5);
+    const y = Math.round(cy + Math.sin(a) * r - sz * 0.5);
+    ctx.fillRect(x, y, sz, sz);
+  }
+}
+
+function drawDashedEllipse(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string,
+  dashCount: number,
+  dashDuty: number,
+  angleOffset = 0,
+  px = 1
+): void {
+  ctx.fillStyle = color;
+  const sub = 3;
+  const totalSteps = dashCount * sub;
+  const segSpan = (Math.PI * 2) / totalSteps;
+  const stepSz = Math.max(px, px);
+  for (let i = 0; i < totalSteps; i++) {
+    if ((i % sub) / sub >= dashDuty) continue;
+    const a = i * segSpan + angleOffset;
+    const x = Math.round((cx + Math.cos(a) * rx) / stepSz) * stepSz;
+    const y = Math.round((cy + Math.sin(a) * ry) / stepSz) * stepSz;
+    ctx.fillRect(x, y, stepSz, stepSz);
+  }
+}
+
+function drawCrossSparkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  arm: number,
+  coreColor: string,
+  rayColor: string,
+  ps: number
+): void {
+  const sx = Math.round(x / ps) * ps;
+  const sy = Math.round(y / ps) * ps;
+  ctx.fillStyle = rayColor;
+  ctx.fillRect(sx - arm * ps, sy, arm * 2 * ps + ps, ps);
+  ctx.fillRect(sx, sy - arm * ps, ps, arm * 2 * ps + ps);
+  ctx.fillStyle = coreColor;
+  ctx.fillRect(sx, sy, ps, ps);
+}
+
+interface ArenaSkyBlob {
+  nx: number;
+  ny: number;
+  rx: number;
+  ry: number;
+  weight: number;
+  tone: 'a' | 'b';
+}
+
+function getArenaSkyConfig(themeId: MapThemeId): {
+  voidStops: RgbColor[];
+  toneAStops: RgbColor[];
+  toneBStops: RgbColor[];
+  horizonStops: RgbColor[];
+  horizonStart: number;
+  blobs: ArenaSkyBlob[];
+} {
+  if (themeId === 'stark_tower') {
+    // Deep indigo void + twilight slate-blue & plum nebula + restrained coral/gold sunset horizon dither
+    return {
+      voidStops: [hexToRgb('#0e0817'), hexToRgb('#130b1f'), hexToRgb('#191029')],
+      toneAStops: [hexToRgb('#191029'), hexToRgb('#1b334f'), hexToRgb('#274a6e')],
+      toneBStops: [hexToRgb('#160d24'), hexToRgb('#2d183b'), hexToRgb('#4a2352')],
+      horizonStops: [hexToRgb('#191029'), hexToRgb('#3f1e3f'), hexToRgb('#6d2c3f'), hexToRgb('#a64949')],
+      horizonStart: 0.56,
+      blobs: [
+        { nx: 0.18, ny: 0.28, rx: 0.28, ry: 0.24, weight: 0.92, tone: 'a' },
+        { nx: 0.42, ny: 0.18, rx: 0.24, ry: 0.18, weight: 0.7, tone: 'b' },
+        { nx: 0.72, ny: 0.26, rx: 0.3, ry: 0.24, weight: 0.86, tone: 'a' },
+        { nx: 0.86, ny: 0.48, rx: 0.24, ry: 0.2, weight: 0.78, tone: 'b' },
+        { nx: 0.32, ny: 0.48, rx: 0.26, ry: 0.2, weight: 0.74, tone: 'b' },
+      ],
+    };
+  }
+  if (themeId === 'hyperbolic_wasteland') {
+    // Cosmic plum/indigo zenith + cool slate pockets + warm dusty rose/coral desert strata horizon
+    return {
+      voidStops: [hexToRgb('#0e0817'), hexToRgb('#160d24'), hexToRgb('#20132e')],
+      toneAStops: [hexToRgb('#1c1229'), hexToRgb('#273352'), hexToRgb('#384d6e')],
+      toneBStops: [hexToRgb('#1b1028'), hexToRgb('#391e42'), hexToRgb('#592d50')],
+      horizonStops: [hexToRgb('#20132e'), hexToRgb('#472742'), hexToRgb('#78424a'), hexToRgb('#ad6456')],
+      horizonStart: 0.5,
+      blobs: [
+        { nx: 0.22, ny: 0.22, rx: 0.28, ry: 0.22, weight: 0.92, tone: 'b' },
+        { nx: 0.5, ny: 0.32, rx: 0.24, ry: 0.2, weight: 0.72, tone: 'a' },
+        { nx: 0.78, ny: 0.2, rx: 0.28, ry: 0.22, weight: 0.88, tone: 'a' },
+        { nx: 0.14, ny: 0.48, rx: 0.24, ry: 0.2, weight: 0.76, tone: 'a' },
+        { nx: 0.68, ny: 0.46, rx: 0.26, ry: 0.18, weight: 0.78, tone: 'b' },
+      ],
+    };
+  }
+  // hidden_leaf: Midnight indigo void + teal-slate nebula + mint aurora wisps
+  return {
+    voidStops: [hexToRgb('#0e0817'), hexToRgb('#0c0e1e'), hexToRgb('#0f1629')],
+    toneAStops: [hexToRgb('#0f1629'), hexToRgb('#133142'), hexToRgb('#1d4f5c')],
+    toneBStops: [hexToRgb('#0e0a1c'), hexToRgb('#221738'), hexToRgb('#33204d')],
+    horizonStops: [hexToRgb('#0f1629'), hexToRgb('#112d3a'), hexToRgb('#18474c')],
+    horizonStart: 0.62,
+    blobs: [
+      { nx: 0.2, ny: 0.24, rx: 0.32, ry: 0.24, weight: 0.9, tone: 'a' },
+      { nx: 0.52, ny: 0.16, rx: 0.26, ry: 0.16, weight: 0.68, tone: 'b' },
+      { nx: 0.78, ny: 0.28, rx: 0.28, ry: 0.24, weight: 0.88, tone: 'a' },
+      { nx: 0.34, ny: 0.48, rx: 0.26, ry: 0.2, weight: 0.74, tone: 'b' },
+      { nx: 0.66, ny: 0.52, rx: 0.28, ry: 0.2, weight: 0.78, tone: 'a' },
+    ],
+  };
+}
 
 /**
- * Offscreen-cached multi-band stepped sky, celestial bodies, god-rays, and starfields.
- * Keeps live gameplay silky smooth at 60fps while delivering AAA indie pixel-art atmosphere.
+ * Offscreen-cached Bayer 4x4 ordered-dithered sky buffer unique to each arena theme.
+ * Rendered at low pixel resolution (pixelScale = 3 full, 2 mini) and blitted nearest-neighbor.
  */
 function getSkyCanvas(
-  w: number,
-  h: number,
+  pw: number,
+  ph: number,
   theme: MapTheme,
   mini: boolean
 ): HTMLCanvasElement {
-  const key = `${theme.id}:${w}:${h}:${mini ? 1 : 0}`;
+  const key = `${theme.id}:${pw}:${ph}:${mini ? 1 : 0}`;
   const cached = skyCache.get(key);
   if (cached) return cached;
 
-  if (skyCache.size > 16) {
+  if (skyCache.size > 24) {
     const first = skyCache.keys().next().value;
     if (first) skyCache.delete(first);
   }
 
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.floor(w));
-  c.height = Math.max(1, Math.floor(h));
+  c.width = Math.max(1, Math.floor(pw));
+  c.height = Math.max(1, Math.floor(ph));
   const ctx = c.getContext('2d');
   if (!ctx) return c;
   ctx.imageSmoothingEnabled = false;
 
-  // Stepped sky gradient bands with Bayer-style 2px dither transitions
-  const bands = mini ? 8 : 16;
-  for (let i = 0; i < bands; i++) {
-    const t = i / (bands - 1);
-    const col = lerpColor(
-      t < 0.5 ? theme.skyStops[0] : theme.skyStops[1],
-      t < 0.5 ? theme.skyStops[1] : theme.skyStops[2],
-      t < 0.5 ? t * 2 : (t - 0.5) * 2
-    );
-    const y0 = Math.floor((i / bands) * h);
-    const y1 = Math.ceil(((i + 1) / bands) * h);
-    ctx.fillStyle = col;
-    ctx.fillRect(0, y0, w, y1 - y0);
+  const cfg = getArenaSkyConfig(theme.id);
+  const img = ctx.createImageData(pw, ph);
+  const data = img.data;
 
-    if (!mini && i < bands - 1) {
-      const nextT = (i + 1) / (bands - 1);
-      const nextCol = lerpColor(
-        nextT < 0.5 ? theme.skyStops[0] : theme.skyStops[1],
-        nextT < 0.5 ? theme.skyStops[1] : theme.skyStops[2],
-        nextT < 0.5 ? nextT * 2 : (nextT - 0.5) * 2
-      );
-      ctx.fillStyle = nextCol;
-      for (let dx = 0; dx < w; dx += 8) {
-        ctx.fillRect(dx, y1 - 6, 4, 2);
-        ctx.fillRect(dx + 4, y1 - 4, 4, 2);
-        ctx.fillRect(dx, y1 - 2, 4, 2);
+  // 1. Bayer 4x4 ordered-dithered void + floating nebula clouds + theme horizon band
+  for (let y = 0; y < ph; y++) {
+    const ny = y / ph;
+    const baseT = Math.min(1, ny * 0.82);
+    const horT = ny > cfg.horizonStart ? Math.min(1, (ny - cfg.horizonStart) / (1 - cfg.horizonStart)) : 0;
+
+    for (let x = 0; x < pw; x++) {
+      const nx = x / pw;
+      let aStrength = 0;
+      let bStrength = 0;
+
+      for (let i = 0; i < cfg.blobs.length; i++) {
+        const b = cfg.blobs[i];
+        const dx = (nx - b.nx) / b.rx;
+        const dy = (ny - b.ny) / b.ry;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= 1.15) continue;
+        const wobble = Math.sin(nx * 19 + i * 2.7) * 0.08 + Math.cos(ny * 15 - i * 1.9) * 0.08;
+        const falloff = Math.max(0, 1 - Math.sqrt(Math.max(0, d2)) + wobble) * b.weight;
+        if (b.tone === 'a') {
+          if (falloff > aStrength) aStrength = falloff;
+        } else {
+          if (falloff > bStrength) bStrength = falloff;
+        }
       }
+
+      let color: RgbColor;
+      if (horT > 0.04) {
+        // Subtle wavy dithered horizon glow preserving each arena's theme feel
+        const wave = Math.sin(nx * 12 + (theme.id === 'hidden_leaf' ? 1.4 : 0)) * 0.08;
+        const hIdx = pickDitheredIndex(Math.min(0.95, Math.max(0, (horT + wave) * 0.88)), x, y, cfg.horizonStops.length);
+        if (hIdx > 0) {
+          color = cfg.horizonStops[hIdx];
+        } else {
+          color = cfg.voidStops[pickDitheredIndex(baseT, x, y, cfg.voidStops.length)];
+        }
+      } else if (aStrength >= bStrength && aStrength > 0.02) {
+        const intensity = Math.min(0.95, Math.pow(aStrength, 1.35) * 0.96);
+        const idx = pickDitheredIndex(intensity, x, y, cfg.toneAStops.length);
+        color = idx === 0 ? cfg.voidStops[pickDitheredIndex(baseT, x, y, cfg.voidStops.length)] : cfg.toneAStops[idx];
+      } else if (bStrength > 0.02) {
+        const intensity = Math.min(0.95, Math.pow(bStrength, 1.35) * 0.96);
+        const idx = pickDitheredIndex(intensity, x, y, cfg.toneBStops.length);
+        color = idx === 0 ? cfg.voidStops[pickDitheredIndex(baseT, x, y, cfg.voidStops.length)] : cfg.toneBStops[idx];
+      } else {
+        color = cfg.voidStops[pickDitheredIndex(baseT, x, y, cfg.voidStops.length)];
+      }
+
+      // Hidden Leaf mint aurora stipple wisps across upper sky (gentle behind crescent moon)
+      if (theme.id === 'hidden_leaf' && ny > 0.08 && ny < 0.34) {
+        const ribbon = Math.sin(nx * 9.5) * 0.04 + Math.cos(nx * 5.2 + 1.1) * 0.025;
+        const dist = Math.abs(ny - (0.2 + ribbon));
+        if (dist < 0.055) {
+          const glow = (1 - dist / 0.055) * 0.36;
+          if (glow > sampleBayerThreshold(x, y)) {
+            color = glow > 0.27 ? hexToRgb('#4de6c5') : hexToRgb('#1d6b6d');
+          }
+        }
+      }
+
+      setPixel(data, pw, ph, x, y, color);
     }
   }
+  // 2. Crisp Bayer-dithered celestial landmark per arena (written directly to ImageData)
+  const offWhiteRgb = hexToRgb(COSMIC_PALETTE.offWhite);
+  const goldRgb = hexToRgb(COSMIC_PALETTE.gold);
+  const coralRgb = hexToRgb(COSMIC_PALETTE.coral);
+  const mintRgb = hexToRgb(COSMIC_PALETTE.mint);
+  const slateMidRgb = hexToRgb(COSMIC_PALETTE.slateMid);
+  const slateDarkRgb = hexToRgb(COSMIC_PALETTE.slateDark);
+  const plumMidRgb = hexToRgb(COSMIC_PALETTE.plumMid);
+  const plumDarkRgb = hexToRgb(COSMIC_PALETTE.plumDark);
+  const voidDeepRgb = hexToRgb(COSMIC_PALETTE.voidDeep);
 
   if (theme.id === 'stark_tower') {
-    const sx = w * 0.52;
-    const sy = h * 0.45;
-    const sr = mini ? 20 : Math.min(w, h) * 0.16;
-
-    // Angled golden sunset god-rays
-    if (!mini) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(254, 215, 170, 0.055)';
-      for (let i = -3; i <= 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(sx + i * 24, sy);
-        ctx.lineTo(sx + i * 165 - 120, h);
-        ctx.lineTo(sx + i * 165 + 40, h);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Concentric atmospheric sun halos
-    ctx.fillStyle = 'rgba(251, 146, 60, 0.14)';
-    drawPixelCircle(ctx, sx, sy, sr * 1.9, mini ? 3 : 6);
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
-    drawPixelCircle(ctx, sx, sy, sr * 1.38, mini ? 3 : 6);
-    ctx.fillStyle = '#fbbf24';
-    drawPixelCircle(ctx, sx, sy, sr, mini ? 3 : 5);
-    ctx.fillStyle = '#fef08a';
-    drawPixelCircle(ctx, sx, sy - sr * 0.1, sr * 0.78, mini ? 3 : 5);
-    ctx.fillStyle = '#fefce8';
-    drawPixelCircle(ctx, sx, sy - sr * 0.22, sr * 0.48, mini ? 3 : 5);
-
-    // Subtle twilight cloud bands framing the horizon
-    if (!mini) {
-      for (let i = 0; i < 6; i++) {
-        const cy = h * (0.14 + i * 0.07);
-        const cx = ((i * 293 + 60) % w) - 100;
-        const cw = 150 + (i % 3) * 70;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(124, 45, 18, 0.34)' : 'rgba(49, 46, 129, 0.32)';
-        ctx.fillRect(cx, cy, cw, 12);
-        ctx.fillRect(cx + 24, cy - 8, cw - 48, 8);
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
-        ctx.fillRect(cx + 8, cy + 10, cw - 16, 3);
-      }
-      // Faint early sunset stars at zenith
-      for (let i = 0; i < 24; i++) {
-        const stx = (i * 179 + 33) % w;
-        const sty = (i * 53 + 11) % Math.floor(h * 0.24);
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.5)' : 'rgba(254,240,138,0.4)';
-        ctx.fillRect(stx, sty, 2, 2);
+    const sx = Math.round(pw * 0.68);
+    const sy = Math.round(ph * 0.42);
+    const sr = mini ? 10 : Math.max(18, Math.round(Math.min(pw, ph) * 0.14));
+    const haloR = Math.round(sr * 1.9);
+    const roseRgb = hexToRgb('#6d2c3f');
+    for (let dy = -haloR; dy <= haloR; dy++) {
+      for (let dx = -haloR; dx <= haloR; dx++) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > haloR * haloR) continue;
+        const d = Math.sqrt(d2);
+        const b = sampleBayerThreshold(sx + dx, sy + dy);
+        if (d <= sr) {
+          const band = (dy / sr) * 0.5 + 0.5;
+          const col =
+            band < 0.28 + b * 0.12
+              ? offWhiteRgb
+              : band < 0.58 + b * 0.14
+                ? goldRgb
+                : coralRgb;
+          setPixel(data, pw, ph, sx + dx, sy + dy, col);
+        } else {
+          const norm = 1 - (d - sr) / Math.max(1, haloR - sr);
+          if (norm * 0.48 > b) {
+            blendPixel(data, pw, ph, sx + dx, sy + dy, norm > 0.55 ? coralRgb : roseRgb, norm > 0.55 ? 0.36 : 0.34);
+          }
+        }
       }
     }
+
+    const px = Math.round(pw * 0.24);
+    const py = Math.round(ph * 0.22);
+    const pr = mini ? 5 : Math.max(8, Math.round(ph * 0.055));
+    for (let dy = -pr; dy <= pr; dy++) {
+      for (let dx = -pr; dx <= pr; dx++) {
+        if (dx * dx + dy * dy > pr * pr) continue;
+        const shade = (-dx * 0.55 - dy * 0.65) / pr + 0.52;
+        const b = sampleBayerThreshold(px + dx, py + dy);
+        const col =
+          shade > 0.72 + b * 0.16
+            ? slateMidRgb
+            : shade > 0.35 + b * 0.15
+              ? slateDarkRgb
+              : plumDarkRgb;
+        setPixel(data, pw, ph, px + dx, py + dy, col);
+      }
+    }
+
+    // 3. Cached Bayer-dithered dark anchor strip at bottom edge
+    if (!mini) {
+      const stripY = Math.max(0, ph - 10);
+      for (let row = 0; row < 10; row++) {
+        const t = row / 9;
+        for (let col = 0; col < pw; col++) {
+          if (t * 0.65 > sampleBayerThreshold(col, row)) {
+            setPixel(data, pw, ph, col, stripY + row, voidDeepRgb);
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    drawDashedEllipse(ctx, px, py, pr * 2.1, pr * 0.54, 'rgba(45, 226, 230, 0.42)', 10, 0.55, -0.25);
+    drawDashedEllipse(ctx, sx, sy, sr * 1.48, sr * 1.48, 'rgba(244, 200, 66, 0.22)', 18, 0.42, 0.2);
+    drawDashedEllipse(ctx, sx, sy, sr * 2.15, sr * 0.52, 'rgba(45, 226, 230, 0.26)', 16, 0.5, -0.1);
   } else if (theme.id === 'hyperbolic_wasteland') {
-    const sx = w * 0.74;
-    const sy = h * 0.24;
-    const sr = mini ? 14 : Math.min(w, h) * 0.095;
-
-    // Subtle bright high-noon sunbeams
-    if (!mini) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      for (let i = -2; i <= 2; i++) {
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + i * 240 - 380, h);
-        ctx.lineTo(sx + i * 240 - 250, h);
-        ctx.closePath();
-        ctx.fill();
+    const ex = Math.round(pw * 0.74);
+    const ey = Math.round(ph * 0.24);
+    const er = mini ? 9 : Math.max(16, Math.round(Math.min(pw, ph) * 0.13));
+    const rustRgb = hexToRgb('#78424a');
+    for (let dy = -er; dy <= er; dy++) {
+      for (let dx = -er; dx <= er; dx++) {
+        if (dx * dx + dy * dy > er * er) continue;
+        const band = Math.sin((dy / er) * 7 + dx * 0.05) * 0.24;
+        const light = (-dx * 0.5 - dy * 0.55) / er + 0.5 + band;
+        const b = sampleBayerThreshold(ex + dx, ey + dy);
+        const col =
+          light > 0.78 + b * 0.14
+            ? coralRgb
+            : light > 0.52 + b * 0.14
+              ? rustRgb
+              : light > 0.28 + b * 0.14
+                ? plumMidRgb
+                : plumDarkRgb;
+        setPixel(data, pw, ph, ex + dx, ey + dy, col);
       }
-      ctx.restore();
     }
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    drawPixelCircle(ctx, sx, sy, sr * 2.1, mini ? 3 : 6);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-    drawPixelCircle(ctx, sx, sy, sr * 1.42, mini ? 3 : 6);
-    ctx.fillStyle = '#fef9c3';
-    drawPixelCircle(ctx, sx, sy, sr * 1.06, mini ? 3 : 5);
-    ctx.fillStyle = '#ffffff';
-    drawPixelCircle(ctx, sx, sy, sr * 0.85, mini ? 3 : 5);
+    const mx = Math.round(pw * 0.18);
+    const my = Math.round(ph * 0.26);
+    const mr = mini ? 4 : Math.max(6, Math.round(ph * 0.036));
+    for (let dy = -mr; dy <= mr; dy++) {
+      for (let dx = -mr; dx <= mr; dx++) {
+        if (dx * dx + dy * dy > mr * mr) continue;
+        const b = sampleBayerThreshold(mx + dx, my + dy);
+        setPixel(data, pw, ph, mx + dx, my + dy, (-dx - dy) / mr > b ? offWhiteRgb : slateMidRgb);
+      }
+    }
 
-    // Distant horizon warm shimmer haze
     if (!mini) {
-      ctx.fillStyle = 'rgba(254, 243, 199, 0.28)';
-      ctx.fillRect(0, Math.floor(h * 0.62), w, Math.ceil(h * 0.38));
+      const stripY = Math.max(0, ph - 10);
+      for (let row = 0; row < 10; row++) {
+        const t = row / 9;
+        for (let col = 0; col < pw; col++) {
+          if (t * 0.65 > sampleBayerThreshold(col, row)) {
+            setPixel(data, pw, ph, col, stripY + row, voidDeepRgb);
+          }
+        }
+      }
     }
+    ctx.putImageData(img, 0, 0);
+    drawDashedEllipse(ctx, ex, ey, er * 2.05, er * 0.46, 'rgba(244, 200, 66, 0.45)', 14, 0.58, 0.18);
+    drawDashedEllipse(ctx, ex, ey, er * 1.48, er * 0.34, 'rgba(77, 230, 197, 0.28)', 10, 0.46, -0.35);
   } else {
-    // Hidden Leaf Rooftops (Night / Neon)
-    const mx = w * 0.76;
-    const my = h * 0.21;
-    const mr = mini ? 14 : Math.min(w, h) * 0.095;
-
-    if (!mini) {
-      // Soft indigo-emerald aurora nebula wisps across upper night sky
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.06)';
-      for (let i = 0; i < 4; i++) {
-        const ny = h * (0.08 + i * 0.09);
-        ctx.fillRect((i * 210) % w, ny, 380, 18);
-        ctx.fillRect(((i * 210) + 90) % w, ny - 10, 220, 10);
+    const mx = Math.round(pw * 0.74);
+    const my = Math.round(ph * 0.22);
+    const mr = mini ? 9 : Math.max(15, Math.round(Math.min(pw, ph) * 0.11));
+    const hr = Math.round(mr * 1.8);
+    for (let dy = -hr; dy <= hr; dy++) {
+      for (let dx = -hr; dx <= hr; dx++) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > hr * hr || d2 <= mr * mr) continue;
+        const d = Math.sqrt(d2);
+        const norm = 1 - (d - mr) / Math.max(1, hr - mr);
+        if (norm * 0.28 > sampleBayerThreshold(mx + dx, my + dy)) {
+          blendPixel(data, pw, ph, mx + dx, my + dy, mintRgb, 0.36);
+        }
       }
-
-      // Rich layered starfield
-      for (let i = 0; i < 88; i++) {
-        const stx = (i * 197 + 41) % w;
-        const sty = (i * 89 + 19) % Math.floor(h * 0.6);
-        const s = i % 9 === 0 ? 3 : 2;
-        ctx.fillStyle =
-          i % 4 === 0 ? '#a7f3d0' : i % 7 === 0 ? '#fde68a' : i % 5 === 0 ? '#bae6fd' : '#f8fafc';
-        ctx.globalAlpha = 0.45 + ((i * 13) % 6) * 0.09;
-        ctx.fillRect(stx, sty, s, s);
+    }
+    const cutR2 = (mr * 0.84) ** 2;
+    for (let dy = -mr; dy <= mr; dy++) {
+      for (let dx = -mr; dx <= mr; dx++) {
+        if (dx * dx + dy * dy > mr * mr) continue;
+        const cdx = dx - mr * 0.38;
+        const cdy = dy + mr * 0.14;
+        if (cdx * cdx + cdy * cdy <= cutR2) continue;
+        const b = sampleBayerThreshold(mx + dx, my + dy);
+        setPixel(data, pw, ph, mx + dx, my + dy, b > 0.32 ? offWhiteRgb : mintRgb);
       }
-      ctx.globalAlpha = 1;
     }
 
-    // Moon halo & subtle craters
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.08)';
-    drawPixelCircle(ctx, mx, my, mr * 2.1, mini ? 3 : 6);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.16)';
-    drawPixelCircle(ctx, mx, my, mr * 1.48, mini ? 3 : 6);
-    ctx.fillStyle = '#fef9c3';
-    drawPixelCircle(ctx, mx, my, mr, mini ? 3 : 4);
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.42)';
-    drawPixelCircle(ctx, mx - mr * 0.28, my - mr * 0.16, mr * 0.24, mini ? 2 : 4);
-    drawPixelCircle(ctx, mx + mr * 0.34, my + mr * 0.22, mr * 0.16, mini ? 2 : 4);
-    drawPixelCircle(ctx, mx + mr * 0.08, my + mr * 0.38, mr * 0.14, mini ? 2 : 4);
+    if (!mini) {
+      const stripY = Math.max(0, ph - 10);
+      for (let row = 0; row < 10; row++) {
+        const t = row / 9;
+        for (let col = 0; col < pw; col++) {
+          if (t * 0.65 > sampleBayerThreshold(col, row)) {
+            setPixel(data, pw, ph, col, stripY + row, voidDeepRgb);
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    drawDashedEllipse(ctx, mx, my, mr * 1.72, mr * 1.72, 'rgba(77, 230, 197, 0.34)', 16, 0.44, 0.15);
+    drawDashedEllipse(ctx, mx, my, mr * 2.2, mr * 0.6, 'rgba(244, 200, 66, 0.22)', 14, 0.4, -0.25);
   }
 
   skyCache.set(key, c);
@@ -190,10 +470,9 @@ function getSkyCanvas(
 }
 
 /**
- * Multi-layer hand-inked pixel-art parallax backdrops unique to each of the 3 maps:
- * - Stark Tower Ruins (Sunset skyline, antennas, broken arc tower, god-rays, atmospheric haze)
- * - Hyperbolic Wasteland (Painted stepped mesas, Time Chamber dome, sculpted clouds)
- * - Hidden Leaf Rooftops (Moonlit Hokage ridge, curved multi-tier pagodas, glowing lanterns & mist)
+ * Multi-layer Bayer 4x4 ordered-dithered parallax backdrop unique to each of the 3 arenas.
+ * Preserves each arena's theme identity (Twilight Skyline, Cosmic Badlands, Moonlit Village)
+ * with exact lobby pixel-art detail and nearest-neighbor rendering.
  */
 export function drawParallaxBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -211,408 +490,1087 @@ export function drawParallaxBackdrop(
   const mini = Boolean(opts.mini);
   const iw = Math.max(1, Math.floor(w));
   const ih = Math.max(1, Math.floor(h));
+  const ps = mini ? 2 : 3;
+  const pw = Math.max(48, Math.ceil(iw / ps));
+  const ph = Math.max(28, Math.ceil(ih / ps));
+
   if (typeof document !== 'undefined') {
-    ctx.drawImage(getSkyCanvas(iw, ih, theme, mini), 0, 0);
+    const sky = getSkyCanvas(pw, ph, theme, mini);
+    ctx.drawImage(sky, 0, 0, pw, ph, 0, 0, iw, ih);
   } else {
     ctx.fillStyle = theme.skyStops[0];
     ctx.fillRect(0, 0, iw, ih);
   }
 
-  const pFar = camX * 0.09;
-  const pMid = camX * 0.22;
+  // Twinkling sparse 1-3px pixel stars & occasional 4-point cross sparkles
+  const starCount = mini ? 18 : 66;
+  const starColors =
+    theme.id === 'hidden_leaf'
+      ? [COSMIC_PALETTE.offWhite, COSMIC_PALETTE.mint, COSMIC_PALETTE.cyan, COSMIC_PALETTE.gold]
+      : theme.id === 'hyperbolic_wasteland'
+        ? [COSMIC_PALETTE.offWhite, COSMIC_PALETTE.gold, COSMIC_PALETTE.coral, COSMIC_PALETTE.cyan]
+        : [COSMIC_PALETTE.offWhite, COSMIC_PALETTE.cyan, COSMIC_PALETTE.gold, COSMIC_PALETTE.coral];
 
-  if (theme.id === 'stark_tower') {
-    // Drifting amber-lit sunset clouds
-    if (!mini) {
-      const cStep = 340;
-      for (let x = -cStep; x < w + cStep; x += cStep) {
-        const cx = x - ((pFar * 0.45 + time * 10) % cStep);
-        const idx = Math.floor((x + pFar * 0.45) / cStep);
-        const cy = h * 0.18 + (Math.abs(idx * 19) % 3) * 46;
-        ctx.fillStyle = 'rgba(88, 28, 135, 0.28)';
-        ctx.fillRect(Math.floor(cx), Math.floor(cy), 156, 18);
-        ctx.fillRect(Math.floor(cx + 28), Math.floor(cy - 12), 96, 12);
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
-        ctx.fillRect(Math.floor(cx + 6), Math.floor(cy + 14), 144, 4);
-      }
-    }
+  for (let i = 0; i < starCount; i++) {
+    const gx = Math.floor(hash2d(i * 19 + 5) * pw);
+    const gy = Math.floor(hash2d(i * 29 + 11) * Math.floor(ph * 0.68));
+    const twinkle = Math.sin(time * (1.2 + hash2d(i * 7) * 1.7) + i * 1.7);
+    if (twinkle < -0.58) continue;
+    const sizePx = i % 11 === 0 && !mini ? ps : Math.max(1, ps - 1);
+    ctx.globalAlpha = twinkle > 0.3 ? 0.92 : 0.45;
+    ctx.fillStyle = i % 3 === 0 ? starColors[i % starColors.length] : COSMIC_PALETTE.offWhite;
+    ctx.fillRect(gx * ps, gy * ps, sizePx, sizePx);
+  }
+  ctx.globalAlpha = 1;
 
-    // Far skyline silhouettes with angled glass setbacks & antennas
-    ctx.fillStyle = theme.farSilhouette;
-    const bStep = mini ? 24 : 96;
-    for (let x = -bStep; x < w + bStep; x += bStep) {
-      const idx = Math.floor((x + pFar) / bStep);
-      const bh = h * (0.28 + ((Math.abs(idx * 37) % 10) * 0.032));
-      const bx = Math.floor(x - ((pFar % bStep) + bStep) % bStep);
-      const top = Math.floor(h - bh);
-      const bw = bStep - (mini ? 2 : 6);
-      ctx.fillStyle = theme.farSilhouette;
-      ctx.fillRect(bx, top, bw, Math.ceil(bh));
-      // Warm rim edge facing the sunset sun
-      if (!mini) {
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
-        ctx.fillRect(bx, top, 3, Math.ceil(bh));
-        ctx.fillRect(bx, top, bw, 3);
-      }
-      // Roof crown & spire antenna
-      if (Math.abs(idx) % 3 === 0) {
-        ctx.fillStyle = theme.farSilhouette;
-        ctx.fillRect(bx + Math.floor(bw * 0.25), top - (mini ? 5 : 22), Math.floor(bw * 0.5), mini ? 5 : 22);
-        ctx.fillRect(bx + Math.floor(bw * 0.5) - 1, top - (mini ? 10 : 54), 3, mini ? 5 : 32);
-        if (!mini && Math.sin(time * 3 + idx) > 0.2) {
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(bx + Math.floor(bw * 0.5) - 2, top - 56, 5, 5);
-        }
-      }
-    }
-
-    // Iconic damaged Stark / Avengers Tower hero landmark in mid-ground
-    const tx = Math.floor(w * 0.52 - ((camX - 1100) * 0.14));
-    const tw = mini ? 30 : 124;
-    const th = Math.floor(h * 0.78);
-    const ty = h - th;
-    ctx.fillStyle = '#181426';
-    ctx.fillRect(tx - Math.floor(tw / 2), ty, tw, th);
-    // Tapered left/right glass wing fins
-    ctx.beginPath();
-    ctx.moveTo(tx - tw * 0.5, ty + (mini ? 8 : 52));
-    ctx.lineTo(tx - tw * 0.76, h);
-    ctx.lineTo(tx - tw * 0.5, h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(tx + tw * 0.5, ty + (mini ? 4 : 26));
-    ctx.lineTo(tx + tw * 0.72, h);
-    ctx.lineTo(tx + tw * 0.5, h);
-    ctx.closePath();
-    ctx.fill();
-    // Sunlit orange rim strip & cool glass vertical ribs
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(tx + Math.floor(tw / 2) - (mini ? 2 : 5), ty + 4, mini ? 2 : 5, th);
-    if (!mini) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-      ctx.fillRect(tx - 38, ty + 90, 6, th - 90);
-      ctx.fillRect(tx - 16, ty + 90, 4, th - 90);
-      ctx.fillRect(tx + 12, ty + 90, 4, th - 90);
-      ctx.fillRect(tx + 30, ty + 90, 6, th - 90);
-      // Exposed broken top rebar notch
-      ctx.fillStyle = '#0c0b16';
-      ctx.fillRect(tx - tw * 0.5, ty, 24, 18);
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(tx - 24, ty - 14, 3, 20);
-      ctx.fillRect(tx - 14, ty - 22, 3, 28);
-    }
-    // Glowing Arc Reactor landing beacon ring near tower top
-    const ringY = ty + (mini ? 12 : 48);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-    drawPixelCircle(ctx, tx, ringY, mini ? 9 : 26, mini ? 2 : 4);
-    ctx.fillStyle = '#38bdf8';
-    drawPixelCircle(ctx, tx, ringY, mini ? 6 : 16, mini ? 2 : 3);
-    ctx.fillStyle = '#e0f2fe';
-    drawPixelCircle(ctx, tx, ringY, mini ? 3 : 8, mini ? 2 : 3);
-
-    // Mid-layer ruined skyscrapers with warm amber windows & rooftop water towers
-    const mStep = mini ? 36 : 150;
-    for (let x = -mStep; x < w + mStep; x += mStep) {
-      const idx = Math.floor((x + pMid) / mStep);
-      const bh = h * (0.2 + ((Math.abs(idx * 53) % 8) * 0.032));
-      const bx = Math.floor(x - ((pMid % mStep) + mStep) % mStep);
-      const top = Math.floor(h - bh);
-      const bw = mStep - (mini ? 4 : 18);
-      ctx.fillStyle = theme.midSilhouette;
-      ctx.fillRect(bx, top, bw, Math.ceil(bh));
-      // Warm horizon highlight rim
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
-      ctx.fillRect(bx, top, bw, mini ? 1 : 3);
-      ctx.fillRect(bx + bw - 3, top, 3, Math.ceil(bh));
-      if (!mini) {
-        // Lit office window grid clusters
-        for (let wy = top + 18; wy < h - 24; wy += 24) {
-          for (let wx = bx + 14; wx < bx + bw - 18; wx += 22) {
-            const hash = Math.abs(idx * 17 + wy * 3 + Math.floor(wx));
-            if (hash % 5 === 0) {
-              ctx.fillStyle = hash % 10 === 0 ? 'rgba(254, 240, 138, 0.42)' : 'rgba(251, 146, 60, 0.34)';
-              ctx.fillRect(Math.floor(wx), wy, 10, 12);
-            } else if (hash % 11 === 0) {
-              ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-              ctx.fillRect(Math.floor(wx), wy, 10, 12);
-            }
-          }
-        }
-        // Rooftop AC unit silhouette
-        ctx.fillStyle = '#25142d';
-        ctx.fillRect(bx + 20, top - 12, 32, 12);
-      }
-    }
-
-    // Foreground sunset haze veil to pop playable platforms forward cleanly
-    if (!mini) {
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
-      ctx.fillRect(0, Math.floor(h * 0.68), w, Math.ceil(h * 0.32));
-      ctx.fillStyle = 'rgba(15, 11, 26, 0.24)';
-      ctx.fillRect(0, Math.floor(h * 0.84), w, Math.ceil(h * 0.16));
-    }
-  } else if (theme.id === 'hyperbolic_wasteland') {
-    // Stylized multi-puff pixel clouds with sunlit tops and cool slate undersides
-    const cStep = mini ? 54 : 260;
-    for (let x = -cStep; x < w + cStep; x += cStep) {
-      const idx = Math.floor((x + pFar * 0.6) / cStep);
-      const cx = Math.floor(x - ((pFar * 0.6 + time * 9) % cStep));
-      const cy = Math.floor(h * 0.18 + (Math.abs(idx * 23) % 3) * (mini ? 8 : 38));
-      const cw = mini ? 30 : 126;
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.65)';
-      ctx.fillRect(cx, cy + (mini ? 2 : 8), cw, mini ? 4 : 12);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.fillRect(cx + 4, cy, cw - 8, mini ? 4 : 12);
-      ctx.fillRect(cx + (mini ? 6 : 22), cy - (mini ? 4 : 14), mini ? 14 : 62, mini ? 4 : 14);
-      ctx.fillRect(cx + (mini ? 12 : 48), cy - (mini ? 6 : 22), mini ? 8 : 36, mini ? 4 : 10);
-    }
-
-    // Iconic Hyperbolic Time Chamber dome & twin spires in far center-left
-    const dx = Math.floor(w * 0.28 - ((camX - 1100) * 0.08));
-    const domeY = Math.floor(h * 0.66);
-    ctx.fillStyle = '#e7e5e4';
-    ctx.fillRect(dx - (mini ? 14 : 58), domeY - (mini ? 6 : 24), mini ? 28 : 116, mini ? 22 : 120);
-    ctx.fillStyle = '#f8fafc';
-    drawPixelCircle(ctx, dx, domeY - (mini ? 6 : 24), mini ? 12 : 48, mini ? 2 : 4);
-    // Spire finial
-    ctx.fillRect(dx - (mini ? 1 : 3), domeY - (mini ? 24 : 116), mini ? 2 : 6, mini ? 18 : 66);
-    if (!mini) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.fillRect(dx - 38, domeY + 8, 76, 6);
-      ctx.fillRect(dx - 24, domeY + 24, 48, 4);
-    }
-
-    // Distant sculpted desert canyon mesas with angled sunlit/shaded faces
-    const mStep = mini ? 48 : 220;
-    for (let x = -mStep; x < w + mStep; x += mStep) {
-      const idx = Math.floor((x + pFar) / mStep);
-      const mh = h * (0.26 + ((Math.abs(idx * 29) % 6) * 0.036));
-      const bx = Math.floor(x - ((pFar % mStep) + mStep) % mStep);
-      const top = Math.floor(h - mh);
-      // Shaded cliff silhouette polygon
-      ctx.fillStyle = '#d6d3d1';
-      ctx.beginPath();
-      ctx.moveTo(bx - 16, h);
-      ctx.lineTo(bx + (mini ? 8 : 34), top);
-      ctx.lineTo(bx + mStep - (mini ? 12 : 52), top);
-      ctx.lineTo(bx + mStep + 18, h);
-      ctx.closePath();
-      ctx.fill();
-      // Sunlit right slope face
-      ctx.fillStyle = '#f5f5f4';
-      ctx.beginPath();
-      ctx.moveTo(bx + mStep * 0.56, top);
-      ctx.lineTo(bx + mStep - (mini ? 12 : 52), top);
-      ctx.lineTo(bx + mStep + 18, h);
-      ctx.lineTo(bx + mStep * 0.68, h);
-      ctx.closePath();
-      ctx.fill();
-      // Horizontal sedimentary strata stripes
-      if (!mini) {
-        ctx.fillStyle = 'rgba(168, 162, 158, 0.42)';
-        ctx.fillRect(bx + 26, top + 28, mStep - 68, 6);
-        ctx.fillRect(bx + 12, top + 66, mStep - 38, 8);
-      }
-    }
-
-    // Mid-layer sloped canyon ridges & sandstone arches
-    const fStep = mini ? 40 : 190;
-    for (let x = -fStep; x < w + fStep; x += fStep) {
-      const idx = Math.floor((x + pMid) / fStep);
-      const mh = h * (0.16 + ((Math.abs(idx * 41) % 5) * 0.028));
-      const bx = Math.floor(x - ((pMid % fStep) + fStep) % fStep);
-      const top = Math.floor(h - mh);
-      ctx.fillStyle = '#b4aba4';
-      ctx.beginPath();
-      ctx.moveTo(bx - 20, h);
-      ctx.lineTo(bx + 24, top + (idx % 2 === 0 ? 10 : 0));
-      ctx.lineTo(bx + fStep * 0.6, top - (mini ? 4 : 18));
-      ctx.lineTo(bx + fStep + 16, top + 12);
-      ctx.lineTo(bx + fStep + 22, h);
-      ctx.closePath();
-      ctx.fill();
-      // Warm rim edge
-      ctx.fillStyle = '#e7e5e4';
-      ctx.fillRect(bx + 26, top + (idx % 2 === 0 ? 10 : 0), fStep * 0.52, mini ? 2 : 4);
-    }
-
-    // Soft atmospheric dust haze band behind foreground platforms
-    if (!mini) {
-      ctx.fillStyle = 'rgba(254, 249, 195, 0.14)';
-      ctx.fillRect(0, Math.floor(h * 0.72), w, Math.ceil(h * 0.28));
-    }
-  } else {
-    // Hidden Leaf Rooftops (Night / Neon) — subtle twinkle on stars
-    if (!mini) {
-      for (let i = 0; i < 16; i++) {
-        const stx = (i * 197 + 41) % w;
-        const sty = (i * 89 + 19) % Math.floor(h * 0.54);
-        if (Math.sin(time * 2.8 + i * 1.9) > 0.35) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(stx - 1, sty, 5, 2);
-          ctx.fillRect(stx + 1, sty - 2, 2, 6);
-        }
-      }
-      // Slowly drifting translucent night cloud ribbons near moon
-      const cStep = 360;
-      for (let x = -cStep; x < w + cStep; x += cStep) {
-        const cx = Math.floor(x - ((pFar * 0.35 + time * 7) % cStep));
-        const cy = Math.floor(h * 0.22 + (Math.abs(Math.floor(x / cStep)) % 2) * 38);
-        ctx.fillStyle = 'rgba(30, 41, 59, 0.42)';
-        ctx.fillRect(cx, cy, 180, 12);
-        ctx.fillRect(cx + 30, cy - 8, 110, 8);
-      }
-    }
-
-    // Far majestic Hokage mountain ridge & towering sloped cliff silhouette
-    ctx.fillStyle = '#09111f';
-    const rStep = mini ? 34 : 150;
-    for (let x = -rStep; x < w + rStep; x += rStep) {
-      const idx = Math.floor((x + pFar) / rStep);
-      const bh = h * (0.31 + ((Math.abs(idx * 47) % 6) * 0.036));
-      const bx = Math.floor(x - ((pFar % rStep) + rStep) % rStep);
-      const top = Math.floor(h - bh);
-      // Angled mountain shoulder slope
-      ctx.beginPath();
-      ctx.moveTo(bx - 18, h);
-      ctx.lineTo(bx + 18, top);
-      ctx.lineTo(bx + rStep - 16, top + 8);
-      ctx.lineTo(bx + rStep + 18, h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Multi-tier peaked pagoda landmark silhouettes
-      if (Math.abs(idx) % 2 === 0) {
-        const px = bx + Math.floor(rStep * 0.5);
-        const tiers = mini ? 2 : 3;
-        for (let tier = 0; tier < tiers; tier++) {
-          const tw = (rStep * 0.72) - tier * (mini ? 6 : 24);
-          const ty = top - tier * (mini ? 8 : 26);
-          ctx.fillStyle = '#0e172a';
-          ctx.fillRect(Math.floor(px - tw * 0.36), ty - (mini ? 4 : 14), Math.floor(tw * 0.72), mini ? 6 : 20);
-          // Sweeping pagoda eave triangle
-          ctx.fillStyle = '#09111f';
-          ctx.beginPath();
-          ctx.moveTo(px - tw * 0.62, ty);
-          ctx.lineTo(px, ty - (mini ? 8 : 22));
-          ctx.lineTo(px + tw * 0.62, ty);
-          ctx.closePath();
-          ctx.fill();
-          if (!mini && tier === tiers - 1) {
-            // Tiny golden pagoda spire
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
-            ctx.fillRect(px - 1, ty - 42, 3, 22);
-          }
-          // Glowing warm lantern strip on upper tier
-          if (!mini && tier < tiers - 1) {
-            ctx.fillStyle = 'rgba(251, 146, 60, 0.36)';
-            ctx.fillRect(Math.floor(px - tw * 0.2), ty - 9, Math.floor(tw * 0.4), 5);
-          }
-        }
-        ctx.fillStyle = '#09111f';
-      }
-    }
-
-    // Mid-layer peaked ninja village rooftops with curved crimson eaves & glowing shoji windows
-    const mStep = mini ? 34 : 142;
-    for (let x = -mStep; x < w + mStep; x += mStep) {
-      const idx = Math.floor((x + pMid) / mStep);
-      const bh = h * (0.2 + ((Math.abs(idx * 31) % 6) * 0.03));
-      const bx = Math.floor(x - ((pMid % mStep) + mStep) % mStep);
-      const top = Math.floor(h - bh);
-      const bw = mStep - (mini ? 4 : 14);
-      ctx.fillStyle = theme.midSilhouette;
-      ctx.fillRect(bx, top, bw, Math.ceil(bh));
-      // Peaked crimson tiled eave triangle
-      ctx.fillStyle = '#7f1d1d';
-      ctx.beginPath();
-      ctx.moveTo(bx - (mini ? 3 : 12), top + (mini ? 2 : 6));
-      ctx.lineTo(bx + bw * 0.5, top - (mini ? 6 : 20));
-      ctx.lineTo(bx + bw + (mini ? 3 : 12), top + (mini ? 2 : 6));
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(bx - (mini ? 3 : 10), top + (mini ? 1 : 2), bw + (mini ? 6 : 20), mini ? 2 : 5);
-      if (!mini) {
-        // Glowing shoji paper windows & emerald neon sign strips
-        for (let wy = top + 22; wy < h - 22; wy += 28) {
-          for (let wx = bx + 16; wx < bx + bw - 22; wx += 26) {
-            const hash = Math.abs(idx * 13 + wy);
-            if (hash % 3 === 0) {
-              ctx.fillStyle =
-                Math.abs(idx) % 4 === 0
-                  ? 'rgba(74, 222, 128, 0.38)'
-                  : 'rgba(251, 146, 60, 0.44)';
-              ctx.fillRect(Math.floor(wx), wy, 12, 15);
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.6)';
-              ctx.fillRect(Math.floor(wx) + 5, wy, 2, 15);
-              ctx.fillRect(Math.floor(wx), wy + 7, 12, 2);
-            }
-          }
-        }
-        // Subtle vertical neon banner accent
-        if (Math.abs(idx) % 3 === 1) {
-          ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
-          ctx.fillRect(bx + 8, top + 18, 5, 36);
-        }
-      }
-    }
-
-    // Lush emerald ground mist band separating night skyline from active roofs
-    if (!mini) {
-      ctx.fillStyle = 'rgba(20, 184, 166, 0.08)';
-      ctx.fillRect(0, Math.floor(h * 0.72), w, Math.ceil(h * 0.28));
-      ctx.fillStyle = 'rgba(6, 78, 59, 0.14)';
-      ctx.fillRect(0, Math.floor(h * 0.86), w, Math.ceil(h * 0.14));
+  if (!mini) {
+    const sparkles = [
+      { nx: 0.11, ny: 0.16, arm: 2, color: starColors[1] },
+      { nx: 0.33, ny: 0.12, arm: 1, color: starColors[2] },
+      { nx: 0.62, ny: 0.28, arm: 2, color: starColors[3] },
+      { nx: 0.87, ny: 0.15, arm: 2, color: starColors[1] },
+      { nx: 0.44, ny: 0.36, arm: 1, color: COSMIC_PALETTE.offWhite },
+      { nx: 0.92, ny: 0.42, arm: 1, color: starColors[2] },
+    ];
+    for (let i = 0; i < sparkles.length; i++) {
+      const sp = sparkles[i];
+      const pulse = Math.sin(time * 2 + i * 1.5);
+      if (pulse < -0.25) continue;
+      drawCrossSparkle(
+        ctx,
+        sp.nx * iw,
+        sp.ny * ih,
+        pulse > 0.45 ? sp.arm : 1,
+        COSMIC_PALETTE.offWhite,
+        sp.color,
+        ps
+      );
     }
   }
 
-  // Drifting ambient pixel embers / dust motes / cherry-jade wind specks
+  const pFar = Math.round(camX * 0.08);
+  const pMid = Math.round(camX * 0.2);
+
+  if (theme.id === 'stark_tower') {
+    drawStarkTowerParallax(ctx, iw, ih, theme, time, camX, pFar, pMid, ps, mini);
+  } else if (theme.id === 'hyperbolic_wasteland') {
+    drawWastelandParallax(ctx, iw, ih, theme, time, camX, pFar, pMid, ps, mini);
+  } else {
+    drawHiddenLeafParallax(ctx, iw, ih, theme, time, camX, pFar, pMid, ps, mini);
+  }
+
+  // Drifting pixel motes / embers / jade specks
   if (!mini) {
     ctx.fillStyle = theme.ambientParticle;
-    for (let i = 0; i < 24; i++) {
-      const px = ((i * 157 + time * (24 + (i % 5) * 10)) % (w + 40)) - 20;
+    for (let i = 0; i < 20; i++) {
+      const px = Math.floor((((i * 173 + time * (20 + (i % 5) * 9)) % (iw + 40)) - 20) / ps) * ps;
       const py =
-        ((i * 93 + Math.sin(time * 1.4 + i) * 32 - time * (theme.id === 'stark_tower' ? 20 : -8)) % h +
-          h) %
-        h;
-      const s = i % 4 === 0 ? 4 : i % 2 === 0 ? 3 : 2;
-      ctx.globalAlpha = 0.28 + ((i * 17) % 10) * 0.045;
-      ctx.fillRect(Math.floor(px), Math.floor(py), s, s);
+        Math.floor(
+          (((i * 97 + Math.sin(time * 1.4 + i) * 28 - time * (theme.id === 'stark_tower' ? 16 : -8)) % ih + ih) % ih) /
+            ps
+        ) * ps;
+      const sz = i % 4 === 0 ? ps * 2 : ps;
+      ctx.globalAlpha = 0.26 + ((i * 17) % 8) * 0.05;
+      ctx.fillRect(px, py, sz, sz);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+}
+
+function drawStarkTowerParallax(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  theme: MapTheme,
+  time: number,
+  camX: number,
+  pFar: number,
+  pMid: number,
+  ps: number,
+  mini: boolean
+): void {
+  // Stepped pixel twilight cloud bands (zero smooth alpha blur)
+  if (!mini) {
+    const cStep = 360;
+    for (let x = -cStep; x < w + cStep; x += cStep) {
+      const cx = Math.floor((x - ((pFar * 0.4 + time * 7) % cStep)) / ps) * ps;
+      const idx = Math.floor((x + pFar * 0.4) / cStep);
+      const cy = Math.floor((h * 0.16 + (Math.abs(idx * 19) % 3) * 44) / ps) * ps;
+      ctx.fillStyle = idx % 2 === 0 ? '#274a6e' : '#3d1e48';
+      ctx.globalAlpha = 0.42;
+      ctx.fillRect(cx, cy, 132, ps * 3);
+      ctx.fillRect(cx + 24, cy - ps * 2, 84, ps * 2);
+      ctx.fillStyle = COSMIC_PALETTE.coral;
+      ctx.globalAlpha = 0.36;
+      ctx.fillRect(cx + 6, cy + ps * 3, 120, ps);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Far pixel skyline with crisp cyan/coral rim edges & beacons
+  const bStep = mini ? 20 : 90;
+  for (let x = -bStep; x < w + bStep; x += bStep) {
+    const idx = Math.floor((x + pFar) / bStep);
+    const bh = Math.round((h * (0.24 + (Math.abs(idx * 37) % 9) * 0.03)) / ps) * ps;
+    const bx = Math.floor((x - (((pFar % bStep) + bStep) % bStep)) / ps) * ps;
+    const top = h - bh;
+    const bw = Math.max(ps * 2, bStep - (mini ? 2 : 6));
+    ctx.fillStyle = theme.farSilhouette;
+    ctx.fillRect(bx, top, bw, bh);
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(45, 226, 230, 0.3)' : 'rgba(255, 140, 107, 0.25)';
+    ctx.fillRect(bx, top, ps, bh);
+    ctx.fillRect(bx, top, bw, ps);
+
+    if (Math.abs(idx) % 3 === 0) {
+      ctx.fillStyle = theme.farSilhouette;
+      ctx.fillRect(bx + Math.floor(bw * 0.25), top - (mini ? 4 : 18), Math.floor(bw * 0.5), mini ? 4 : 18);
+      ctx.fillRect(bx + Math.floor(bw * 0.5) - ps, top - (mini ? 8 : 42), ps, mini ? 4 : 24);
+      if (!mini && Math.sin(time * 2.8 + idx) > 0.1) {
+        ctx.fillStyle = COSMIC_PALETTE.gold;
+        ctx.fillRect(bx + Math.floor(bw * 0.5) - ps, top - 45, ps * 2, ps * 2);
+      }
+    }
+  }
+
+  // Iconic damaged Stark Tower hero landmark with orbital telemetry rings
+  const tx = Math.round((w * 0.52 - (camX - 1100) * 0.12) / ps) * ps;
+  const tw = Math.round((mini ? 22 : 114) / ps) * ps;
+  const th = Math.round((h * 0.72) / ps) * ps;
+  const ty = h - th;
+
+  // Main tower shaft + stepped wings
+  ctx.fillStyle = COSMIC_PALETTE.silhouetteMid;
+  ctx.fillRect(tx - Math.floor(tw / 2), ty + Math.round(th * 0.16), tw, Math.round(th * 0.84));
+  ctx.fillRect(tx - Math.floor(tw * 0.78), ty + Math.round(th * 0.42), Math.floor(tw * 0.3), Math.round(th * 0.58));
+  ctx.fillRect(tx + Math.floor(tw * 0.48), ty + Math.round(th * 0.34), Math.floor(tw * 0.28), Math.round(th * 0.66));
+  // Upper crown & spire
+  const cw = Math.round(tw * 1.16);
+  ctx.fillRect(tx - Math.floor(cw / 2), ty + Math.round(th * 0.08), cw, Math.round(th * 0.12));
+  ctx.fillRect(tx - Math.floor(tw * 0.36), ty, Math.round(tw * 0.72), Math.round(th * 0.1));
+  // Broken rebar spikes on roof
+  ctx.fillStyle = COSMIC_PALETTE.coral;
+  ctx.fillRect(tx - Math.floor(tw * 0.28), ty - ps * 4, ps, ps * 4);
+  ctx.fillRect(tx - Math.floor(tw * 0.16), ty - ps * 6, ps, ps * 6);
+  // Crisp cyan left rim & warm coral/gold sunlit right rim
+  ctx.fillStyle = 'rgba(45, 226, 230, 0.48)';
+  ctx.fillRect(tx - Math.floor(tw / 2), ty + Math.round(th * 0.16), ps, Math.round(th * 0.84));
+  ctx.fillRect(tx - Math.floor(cw / 2), ty + Math.round(th * 0.08), cw, ps);
+  ctx.fillStyle = 'rgba(255, 140, 107, 0.52)';
+  ctx.fillRect(tx + Math.floor(tw / 2) - ps, ty + Math.round(th * 0.16), ps, Math.round(th * 0.84));
+
+  // Glowing cyan Arc Reactor square emblem near crown
+  const ringY = ty + Math.round(th * 0.14);
+  const rad = mini ? 4 : 15;
+  drawDashedEllipse(ctx, tx, ringY, rad * 1.55, rad * 1.55, 'rgba(45, 226, 230, 0.55)', 12, 0.55, time * 0.25, ps);
+  ctx.fillStyle = COSMIC_PALETTE.cyan;
+  ctx.fillRect(tx - rad, ringY - rad, rad * 2, rad * 2);
+  ctx.fillStyle = COSMIC_PALETTE.offWhite;
+  ctx.fillRect(tx - Math.floor(rad * 0.5), ringY - Math.floor(rad * 0.5), rad, rad);
+
+  // Subtle orbital telemetry rings around Stark Tower
+  drawDashedEllipse(
+    ctx,
+    tx,
+    ringY + Math.round(th * 0.14),
+    mini ? 30 : Math.round(tw * 1.55),
+    mini ? 12 : Math.round(tw * 0.52),
+    'rgba(244, 200, 66, 0.3)',
+    14,
+    0.5,
+    -0.25,
+    ps
+  );
+
+  // Mid-layer buildings with crisp cyan & gold pixel window matrices
+  const mStep = mini ? 28 : 138;
+  for (let x = -mStep; x < w + mStep; x += mStep) {
+    const idx = Math.floor((x + pMid) / mStep);
+    const bh = Math.round((h * (0.18 + (Math.abs(idx * 53) % 7) * 0.03)) / ps) * ps;
+    const bx = Math.floor((x - (((pMid % mStep) + mStep) % mStep)) / ps) * ps;
+    const top = h - bh;
+    const bw = Math.max(ps * 4, mStep - (mini ? 4 : 16));
+    ctx.fillStyle = theme.midSilhouette;
+    ctx.fillRect(bx, top, bw, bh);
+    // 1-pixel stepped roof highlight
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(244, 200, 66, 0.38)' : 'rgba(45, 226, 230, 0.36)';
+    ctx.fillRect(bx, top, bw, ps);
+    ctx.fillStyle = 'rgba(255, 140, 107, 0.28)';
+    ctx.fillRect(bx + bw - ps, top, ps, bh);
+
+    if (!mini) {
+      for (let wy = top + ps * 5; wy < h - ps * 6; wy += ps * 7) {
+        for (let wx = bx + ps * 4; wx < bx + bw - ps * 6; wx += ps * 6) {
+          const roll = hash2d(idx * 41 + wy * 7 + wx * 3);
+          if (roll > 0.72) {
+            ctx.fillStyle =
+              roll > 0.9 ? 'rgba(244, 200, 66, 0.5)' : roll > 0.8 ? 'rgba(255, 140, 107, 0.36)' : 'rgba(45, 226, 230, 0.32)';
+            ctx.fillRect(wx, wy, ps * 2, ps * 3);
+          }
+        }
+      }
+      // Rooftop water tank / AC box
+      ctx.fillStyle = COSMIC_PALETTE.silhouetteDeep;
+      ctx.fillRect(bx + ps * 5, top - ps * 4, ps * 10, ps * 4);
+    }
+  }
+}
+
+function drawWastelandParallax(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  theme: MapTheme,
+  time: number,
+  camX: number,
+  pFar: number,
+  pMid: number,
+  ps: number,
+  mini: boolean
+): void {
+  // Crisp stepped cosmic badland clouds with coral underlit rims
+  if (!mini) {
+    const cStep = 340;
+    for (let x = -cStep; x < w + cStep; x += cStep) {
+      const cx = Math.floor((x - ((pFar * 0.45 + time * 6) % cStep)) / ps) * ps;
+      const idx = Math.floor((x + pFar * 0.45) / cStep);
+      const cy = Math.floor((h * 0.2 + (Math.abs(idx * 23) % 3) * 38) / ps) * ps;
+      ctx.fillStyle = '#384d6e';
+      ctx.globalAlpha = 0.44;
+      ctx.fillRect(cx, cy, 120, ps * 3);
+      ctx.fillRect(cx + 22, cy - ps * 3, 72, ps * 3);
+      ctx.fillStyle = COSMIC_PALETTE.gold;
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(cx + 18, cy - ps * 3, 76, ps);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Iconic Hyperbolic Time Chamber dome silhouette (crisp 2-tone pixel art)
+  const dx = Math.round((w * 0.28 - (camX - 1100) * 0.08) / ps) * ps;
+  const domeY = Math.round((h * 0.64) / ps) * ps;
+  const dr = mini ? 10 : 39;
+  ctx.fillStyle = '#273352';
+  ctx.fillRect(dx - dr, domeY, dr * 2, h - domeY);
+  // Stepped pixel hemisphere
+  for (let row = 0; row <= dr; row += ps) {
+    const span = Math.round(Math.sqrt(Math.max(0, dr * dr - row * row)) / ps) * ps;
+    if (span <= 0) continue;
+    ctx.fillStyle = row > dr * 0.45 ? '#384d6e' : '#273352';
+    ctx.fillRect(dx - span, domeY - row, span * 2, ps);
+    // Warm sunlit coral rim highlight on right crescent
+    ctx.fillStyle = 'rgba(255, 140, 107, 0.52)';
+    ctx.fillRect(dx + span - ps * 2, domeY - row, ps * 2, ps);
+  }
+  // Spire antenna
+  ctx.fillStyle = COSMIC_PALETTE.gold;
+  ctx.fillRect(dx - Math.floor(ps / 2), domeY - dr - (mini ? 10 : 36), ps, mini ? 10 : 36);
+  if (!mini) {
+    ctx.fillStyle = 'rgba(45, 226, 230, 0.45)';
+    ctx.fillRect(dx - 24, domeY + 12, 48, ps * 2);
+    ctx.fillRect(dx - 15, domeY + 24, 30, ps * 2);
+  }
+
+  // Distant stepped desert canyon mesas with Bayer strata & coral rim highlights
+  const farMesas = mini ? 6 : 12;
+  const mStep = Math.ceil(w / farMesas) + (mini ? 24 : 96);
+  for (let i = -1; i <= farMesas + 1; i++) {
+    const bx = Math.floor((i * mStep - (((pFar % mStep) + mStep) % mStep)) / ps) * ps;
+    const mh = Math.round((h * (0.28 + (Math.abs(i * 29) % 5) * 0.045)) / ps) * ps;
+    const top = h - mh;
+    const steps = 4;
+    for (let s = 0; s < steps; s++) {
+      const inset = s * (mini ? 4 : 18);
+      const sy = top + s * Math.floor(mh / steps);
+      const sw = mStep - inset * 2;
+      if (sw <= ps * 2) continue;
+      ctx.fillStyle = s % 2 === 0 ? theme.farSilhouette : '#2f203f';
+      ctx.fillRect(bx + inset, sy, sw, h - sy);
+      // Warm coral/gold rim strip along plateau crests
+      ctx.fillStyle = s === 0 ? 'rgba(255, 140, 107, 0.45)' : 'rgba(244, 200, 66, 0.2)';
+      ctx.fillRect(bx + inset, sy, sw, ps);
+    }
+  }
+
+  // Mid-layer jagged sandstone spires & strata ridges
+  const midStep = mini ? 30 : 144;
+  for (let x = -midStep; x < w + midStep; x += midStep) {
+    const idx = Math.floor((x + pMid) / midStep);
+    const bx = Math.floor((x - (((pMid % midStep) + midStep) % midStep)) / ps) * ps;
+    const mh = Math.round((h * (0.18 + (Math.abs(idx * 41) % 6) * 0.032)) / ps) * ps;
+    const top = h - mh;
+    const wSeg = midStep - (mini ? 4 : 14);
+    ctx.fillStyle = theme.midSilhouette;
+    ctx.fillRect(bx, top, wSeg, mh);
+    ctx.fillStyle = '#57364d';
+    ctx.fillRect(bx + ps * 2, top + Math.floor(mh * 0.32), wSeg - ps * 4, ps * 2);
+    ctx.fillStyle = '#78424a';
+    ctx.fillRect(bx + ps * 4, top + Math.floor(mh * 0.62), wSeg - ps * 8, ps * 2);
+    // Bright top rim so canyon depth separates clearly
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(244, 200, 66, 0.48)' : 'rgba(77, 230, 197, 0.3)';
+    ctx.fillRect(bx, top, wSeg, ps);
+  }
+}
+
+function drawHiddenLeafParallax(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  theme: MapTheme,
+  _time: number,
+  _camX: number,
+  pFar: number,
+  pMid: number,
+  ps: number,
+  mini: boolean
+): void {
+  // Distant Hokage cliff ridge & forest pines (crisp stepped pixel art, 4x faster)
+  const ridgeStep = mini ? ps * 2 : ps * 4;
+  for (let x = 0; x < w; x += ridgeStep) {
+    const wx = x + pFar;
+    const ridge = Math.floor((h * 0.66 + Math.sin(wx * 0.008) * (mini ? 6 : 26) + Math.cos(wx * 0.021) * (mini ? 3 : 12)) / ps) * ps;
+    ctx.fillStyle = theme.farSilhouette;
+    ctx.fillRect(x, ridge, ridgeStep, h - ridge);
+    ctx.fillStyle = 'rgba(77, 230, 197, 0.22)';
+    ctx.fillRect(x, ridge, ridgeStep, ps);
+  }
+
+  // Far multi-tier peaked pagodas silhouetted across mountain ridge
+  const pagStep = mini ? 44 : 210;
+  for (let x = -pagStep; x < w + pagStep; x += pagStep) {
+    const idx = Math.floor((x + pFar * 1.1) / pagStep);
+    const cx = Math.floor((x - (((pFar * 1.1) % pagStep + pagStep) % pagStep) + pagStep * 0.5) / ps) * ps;
+    const baseY = Math.round((h * 0.72) / ps) * ps;
+    const tiers = mini ? 2 : idx % 2 === 0 ? 3 : 2;
+    let y = baseY;
+    for (let t = 0; t < tiers; t++) {
+      const tw = Math.round(((mini ? 18 : 66) - t * (mini ? 4 : 16)) / ps) * ps;
+      const th = mini ? 8 : 24;
+      ctx.fillStyle = COSMIC_PALETTE.silhouetteMid;
+      ctx.fillRect(cx - Math.floor(tw / 2), y - th, tw, th);
+      // Upturned stepped pagoda eaves
+      const ew = Math.round(tw * 1.4);
+      ctx.fillStyle = COSMIC_PALETTE.silhouetteDeep;
+      ctx.fillRect(cx - Math.floor(ew / 2), y - th - ps, ew, ps * 2);
+      ctx.fillStyle = 'rgba(77, 230, 197, 0.42)';
+      ctx.fillRect(cx - Math.floor(ew / 2), y - th - ps, ew, ps);
+      // Gold/mint lantern shoji window
+      if (!mini) {
+        ctx.fillStyle = t % 2 === 0 ? 'rgba(244, 200, 66, 0.52)' : 'rgba(77, 230, 197, 0.46)';
+        ctx.fillRect(cx - ps * 3, y - Math.floor(th * 0.6), ps * 6, ps * 3);
+      }
+      y -= th + ps;
+    }
+    // Golden finial spire
+    ctx.fillStyle = COSMIC_PALETTE.gold;
+    ctx.fillRect(cx, y - (mini ? 6 : 20), ps, mini ? 6 : 20);
+  }
+
+  // Mid-layer crimson-eaved ninja houses with glowing shoji windows & neon teal signs
+  const mStep = mini ? 28 : 138;
+  for (let x = -mStep; x < w + mStep; x += mStep) {
+    const idx = Math.floor((x + pMid) / mStep);
+    const bh = Math.round((h * (0.18 + (Math.abs(idx * 31) % 6) * 0.028)) / ps) * ps;
+    const bx = Math.floor((x - (((pMid % mStep) + mStep) % mStep)) / ps) * ps;
+    const top = h - bh;
+    const bw = Math.max(ps * 4, mStep - (mini ? 4 : 14));
+
+    ctx.fillStyle = theme.midSilhouette;
+    ctx.fillRect(bx, top, bw, bh);
+    // Stepped crimson-lacquer gable roof cap
+    ctx.fillStyle = '#6e1d2c';
+    ctx.fillRect(bx - ps * 2, top, bw + ps * 4, ps * 2);
+    ctx.fillRect(bx + ps * 2, top - ps * 2, bw - ps * 4, ps * 2);
+    ctx.fillStyle = '#a3263a';
+    ctx.fillRect(bx - ps * 2, top, bw + ps * 4, ps);
+    ctx.fillStyle = 'rgba(244, 200, 66, 0.35)';
+    ctx.fillRect(bx + ps * 2, top - ps * 2, bw - ps * 4, ps);
+
+    if (!mini) {
+      for (let wy = top + ps * 6; wy < h - ps * 6; wy += ps * 8) {
+        for (let wx = bx + ps * 4; wx < bx + bw - ps * 7; wx += ps * 8) {
+          const roll = hash2d(idx * 17 + wy + wx);
+          if (roll > 0.56) {
+            ctx.fillStyle =
+              Math.abs(idx) % 3 === 0 ? 'rgba(77, 230, 197, 0.42)' : 'rgba(244, 200, 66, 0.46)';
+            ctx.fillRect(wx, wy, ps * 4, ps * 4);
+            ctx.fillStyle = COSMIC_PALETTE.silhouetteDeep;
+            ctx.fillRect(wx + ps * 2, wy, ps, ps * 4);
+            ctx.fillRect(wx, wy + ps * 2, ps * 4, ps);
+          }
+        }
+      }
+    }
+  }
+}
+
+/* =========================================================================
+   SHARED 1:1 PIXEL-ART ARENA GEOMETRY RENDERERS
+   Used by both live gameplay (`renderer.ts`) AND lobby previews (`BiomeArtCanvas.tsx`)
+   ========================================================================= */
+
+export function drawWindCurrentPixelArt(
+  ctx: CanvasRenderingContext2D,
+  wc: WindCurrent,
+  t: number
+): void {
+  ctx.save();
+  const isUp = Math.abs(wc.fy) > Math.abs(wc.fx);
+
+  // Subtle Bayer stipple fill band (zero smooth gradient)
+  ctx.fillStyle = 'rgba(77, 230, 197, 0.08)';
+  ctx.fillRect(Math.round(wc.x), Math.round(wc.y), Math.round(wc.w), Math.round(wc.h));
+
+  // Crisp dashed mint side rails
+  ctx.fillStyle = 'rgba(77, 230, 197, 0.36)';
+  if (isUp) {
+    for (let y = wc.y; y < wc.y + wc.h; y += 20) {
+      ctx.fillRect(Math.round(wc.x), Math.round(y), 2, 10);
+      ctx.fillRect(Math.round(wc.x + wc.w - 2), Math.round(y + 6), 2, 10);
+    }
+  } else {
+    for (let x = wc.x; x < wc.x + wc.w; x += 24) {
+      ctx.fillRect(Math.round(x), Math.round(wc.y), 12, 2);
+      ctx.fillRect(Math.round(x + 8), Math.round(wc.y + wc.h - 2), 12, 2);
+    }
+  }
+
+  // Animated crisp wind streak ribbons & jade pixel leaves
+  for (let i = 0; i < 9; i++) {
+    if (isUp) {
+      const sy = wc.y + wc.h - ((t * (250 + (i % 3) * 65) + i * 94) % wc.h);
+      const sway = Math.sin(t * 5 + i * 1.4) * 8;
+      const sx = wc.x + 14 + (i % 4) * ((wc.w - 28) / 3) + sway;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(77, 230, 197, 0.72)' : 'rgba(238, 242, 246, 0.48)';
+      ctx.fillRect(Math.floor(sx), Math.floor(sy), 3, 28);
+      if (i % 3 === 0) {
+        ctx.fillStyle = COSMIC_PALETTE.mint;
+        ctx.fillRect(Math.floor(sx - 6), Math.floor(sy + 12), 6, 3);
+      }
+    } else {
+      const sx = wc.x + ((t * (380 + (i % 3) * 60) + i * 125) % wc.w);
+      const sy = wc.y + 18 + (i % 4) * 24 + Math.sin(t * 4 + i) * 5;
+      ctx.fillStyle = 'rgba(77, 230, 197, 0.65)';
+      ctx.fillRect(Math.floor(sx), Math.floor(sy), 38, 3);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawEnergyRiftPixelArt(
+  ctx: CanvasRenderingContext2D,
+  rift: EnergyRift,
+  t: number
+): void {
+  ctx.save();
+  ctx.translate(Math.round(rift.x), Math.round(rift.y));
+  const pulse = 1 + Math.sin(t * 6) * 0.06;
+
+  // Crisp outer dashed orbital telemetry ring (zero soft blur)
+  drawDashedEllipse(ctx, 0, 0, 42 * pulse, 58 * pulse, rift.color, 14, 0.48, t * 0.9, 4);
+  drawDashedEllipse(ctx, 0, 0, 32, 46, COSMIC_PALETTE.gold, 10, 0.42, -t * 1.3, 3);
+
+  // Void core octagon
+  ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp stepped pixel inner rim
+  ctx.strokeStyle = COSMIC_PALETTE.offWhite;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 18 + Math.sin(t * 10) * 2, 30, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Orbiting 4-point pixel sparkles
+  for (let i = 0; i < 4; i++) {
+    const a = t * 2.8 + (i * Math.PI) / 2;
+    ctx.fillStyle = i % 2 === 0 ? COSMIC_PALETTE.offWhite : rift.color;
+    ctx.fillRect(Math.round(Math.cos(a) * 32 - 3), Math.round(Math.sin(a) * 44 - 3), 6, 6);
+  }
+  ctx.restore();
+}
+
+export function drawLanternPixelArt(
+  ctx: CanvasRenderingContext2D,
+  lan: HangingLantern,
+  t: number
+): void {
+  const lx = lan.x + Math.sin(lan.angle) * lan.len;
+  const ly = lan.y + Math.cos(lan.angle) * lan.len;
+
+  // Crisp 8-point pixel telemetry halo instead of blurry radial glow or heavy ellipse loop
+  ctx.save();
+  const rOuter = 26 + (Math.sin(t * 4 + lan.x) > 0.3 ? 3 : 0);
+  drawPixelTickHalo(ctx, lx, ly, rOuter, lan.color, t * 0.35, 3);
+
+  // Anchor rope
+  ctx.strokeStyle = COSMIC_PALETTE.voidDeep;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(lan.x, lan.y);
+  ctx.lineTo(lx, ly - 10);
+  ctx.stroke();
+
+  // Sharp pixel paper lantern housing
+  const rx = Math.round(lx);
+  const ry = Math.round(ly);
+  ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+  ctx.fillRect(rx - 9, ry - 11, 18, 22);
+  ctx.fillStyle = '#2c223c';
+  ctx.fillRect(rx - 7, ry - 10, 14, 3);
+  ctx.fillRect(rx - 7, ry + 7, 14, 3);
+  ctx.fillStyle = lan.color;
+  ctx.fillRect(rx - 7, ry - 7, 14, 14);
+  ctx.fillStyle = COSMIC_PALETTE.gold;
+  ctx.fillRect(rx - 4, ry - 4, 8, 8);
+  ctx.fillStyle = COSMIC_PALETTE.offWhite;
+  ctx.fillRect(rx - 2, ry - 2, 4, 4);
+  // Crisp tassel
+  ctx.fillStyle = COSMIC_PALETTE.coral;
+  ctx.fillRect(rx - 1, ry + 10, 2, 6);
+  ctx.restore();
+}
+
+export function drawJumpPadPixelArt(
+  ctx: CanvasRenderingContext2D,
+  jp: JumpPad,
+  t: number
+): void {
+  const activePulse = jp.cooldown > 0 ? 1 : 0.72 + Math.sin(t * 8) * 0.28;
+  const bounce = jp.cooldown > 0 ? -4 : 0;
+  const lift = Math.round(Math.sin(t * 7) * 3);
+  const cx = jp.x + jp.w / 2;
+
+  ctx.save();
+  // Crisp stepped pixel launch column ticks (zero smooth linear gradient)
+  ctx.fillStyle = jp.cooldown > 0 ? COSMIC_PALETTE.gold : COSMIC_PALETTE.cyan;
+  ctx.globalAlpha = 0.22 * activePulse;
+  for (let row = 0; row < 4; row++) {
+    ctx.fillRect(Math.round(jp.x + 8 + row * 4), Math.round(jp.y - 10 - row * 9), Math.round(jp.w - 16 - row * 8), 4);
+  }
+  ctx.globalAlpha = 1;
+
+  // Hard pixel housing seated flush on sloped ledges
+  ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+  ctx.beginPath();
+  ctx.moveTo(jp.x - 5, jp.y + jp.h + 7);
+  ctx.lineTo(jp.x + 3, jp.y - 3 + bounce);
+  ctx.lineTo(jp.x + jp.w - 3, jp.y - 3 + bounce);
+  ctx.lineTo(jp.x + jp.w + 5, jp.y + jp.h + 7);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#274a6e';
+  ctx.fillRect(jp.x + 3, jp.y + 1 + bounce, jp.w - 6, jp.h + 3);
+  ctx.fillStyle = COSMIC_PALETTE.cyan;
+  ctx.fillRect(jp.x + 8, jp.y - 1 + bounce, jp.w - 16, 4);
+  ctx.fillStyle = COSMIC_PALETTE.offWhite;
+  ctx.fillRect(jp.x + 14, jp.y - 1 + bounce, jp.w - 28, 2);
+
+  // Rising crisp chevrons
+  ctx.strokeStyle = jp.cooldown > 0 ? COSMIC_PALETTE.gold : COSMIC_PALETTE.cyan;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 2; i++) {
+    const cy = jp.y - 12 - i * 11 + lift;
+    ctx.globalAlpha = (i === 0 ? 0.92 : 0.5) * activePulse;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14 + i * 3, cy + 5);
+    ctx.lineTo(cx, cy - 2);
+    ctx.lineTo(cx + 14 - i * 3, cy + 5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawPlatformPixelArt(
+  ctx: CanvasRenderingContext2D,
+  pl: Platform,
+  theme: MapTheme,
+  time: number
+): void {
+  const steps = Math.max(6, Math.min(28, Math.ceil(pl.w / 32)));
+  const topPts: { x: number; y: number }[] = [];
+  const botPts: { x: number; y: number }[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const x = pl.x + (pl.w * i) / steps;
+    topPts.push({ x, y: getPlatformSurfaceY(pl, x, time) });
+    botPts.push({ x, y: getPlatformBottomY(pl, x, time) });
+  }
+
+  const traceBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
+    for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i].x, botPts[i].y);
+    ctx.closePath();
+  };
+
+  // --- Glass Skybridge (Stark Tower) ---
+  if (pl.kind === 'glass_bridge') {
+    ctx.save();
+    traceBody();
+    ctx.strokeStyle = COSMIC_PALETTE.voidDeep;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(45, 226, 230, 0.36)';
+    ctx.fill();
+
+    // Crisp off-white walkable top sheen
+    ctx.strokeStyle = COSMIC_PALETTE.offWhite;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 1) : ctx.lineTo(pt.x, pt.y + 1)));
+    ctx.stroke();
+
+    // Stepped diagonal glint ticks
+    ctx.strokeStyle = 'rgba(238, 242, 246, 0.55)';
+    ctx.lineWidth = 2;
+    for (let gx = pl.x + 28; gx < pl.x + pl.w - 22; gx += 48) {
+      const ty = getPlatformSurfaceY(pl, gx, time);
+      const by = getPlatformBottomY(pl, gx, time);
+      ctx.beginPath();
+      ctx.moveTo(gx, ty + 3);
+      ctx.lineTo(gx - 8, by - 3);
+      ctx.stroke();
+    }
+
+    if (pl.hp !== undefined && pl.maxHp && pl.hp < pl.maxHp * 0.7) {
+      ctx.strokeStyle = COSMIC_PALETTE.offWhite;
+      ctx.lineWidth = 2;
+      for (const frac of [0.33, 0.66]) {
+        const cx = pl.x + pl.w * frac;
+        const cy = getPlatformSurfaceY(pl, cx, time);
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy + 1);
+        ctx.lineTo(cx + 2, cy + 9);
+        ctx.lineTo(cx + 12, cy + pl.h - 2);
+        ctx.moveTo(cx + 2, cy + 9);
+        ctx.lineTo(cx - 6, cy + pl.h - 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // --- Shinobi Wire Walkway (Hidden Leaf) ---
+  if (pl.kind === 'oneway' && pl.h <= 14) {
+    ctx.save();
+    ctx.strokeStyle = COSMIC_PALETTE.voidDeep;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 3) : ctx.lineTo(pt.x, pt.y + 3)));
+    ctx.stroke();
+    ctx.strokeStyle = '#3c5a7a';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = COSMIC_PALETTE.gold;
+    for (let i = 0; i < topPts.length - 1; i++) {
+      const a = topPts[i];
+      const b = topPts[i + 1];
+      const segs = Math.max(1, Math.floor((b.x - a.x) / 16));
+      for (let s = 0; s < segs; s++) {
+        const sx = a.x + (b.x - a.x) * (s / segs);
+        const sy = a.y + (b.y - a.y) * (s / segs) + 2;
+        ctx.fillRect(Math.round(sx), Math.round(sy), 8, 2);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  ctx.save();
+  // Hard dark pixel outline + solid void-tinted body
+  traceBody();
+  ctx.strokeStyle = COSMIC_PALETTE.voidDeep;
+  ctx.lineWidth = 6;
+  ctx.lineJoin = 'miter';
+  ctx.stroke();
+  ctx.fillStyle = theme.platformBody;
+  ctx.fill();
+
+  if (theme.id === 'stark_tower') {
+    // 2-tone cel-stepped steel truss bracing & cyan/gold rivet details (no ctx.clip stall)
+    ctx.strokeStyle = '#243a59';
+    ctx.lineWidth = 3;
+    const cell = 44;
+    for (let rx = pl.x; rx < pl.x + pl.w; rx += cell) {
+      const nx = Math.min(pl.x + pl.w, rx + cell);
+      const ty = getPlatformSurfaceY(pl, rx, time);
+      const by = getPlatformBottomY(pl, rx, time);
+      const nby = getPlatformBottomY(pl, nx, time);
+      ctx.beginPath();
+      ctx.moveTo(rx, ty + 10);
+      ctx.lineTo(rx, by - 2);
+      if (by - ty > 16) {
+        ctx.moveTo(rx, ty + 10);
+        ctx.lineTo(nx, nby - 2);
+      }
+      ctx.stroke();
+      if (by - ty > 24) {
+        ctx.fillStyle = 'rgba(45, 226, 230, 0.5)';
+        ctx.fillRect(Math.round(rx + 6), Math.round(ty + 18), 3, 3);
+      }
+      if (Math.floor(rx / cell) % 3 === 0 && by - ty > 40) {
+        ctx.fillStyle = 'rgba(244, 200, 66, 0.42)';
+        ctx.fillRect(Math.round(rx + 18), Math.round(ty + 30), 6, 4);
+      }
+    }
+    if (pl.h <= 46) {
+      ctx.strokeStyle = 'rgba(45, 226, 230, 0.52)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      botPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y - 3) : ctx.lineTo(pt.x, pt.y - 3)));
+      ctx.stroke();
+    }
+  } else if (theme.id === 'hyperbolic_wasteland') {
+    // Hard cel-stepped sandstone strata bands clamped inside platform body
+    const strataCols = ['#6b4553', '#492d4a', '#311f3b'];
+    strataCols.forEach((sc, sIdx) => {
+      const offset = 18 + sIdx * 20;
+      if (pl.h <= offset + 4) return;
+      ctx.strokeStyle = sc;
+      ctx.lineWidth = 6 + sIdx * 2;
+      ctx.beginPath();
+      let started = false;
+      topPts.forEach((pt, i) => {
+        const by = botPts[i].y - 5;
+        const sy = Math.min(by, pt.y + offset + Math.sin(i * 1.3 + sIdx) * 3);
+        if (sy <= pt.y + 10) return;
+        if (!started) {
+          ctx.moveTo(pt.x, sy);
+          started = true;
+        } else {
+          ctx.lineTo(pt.x, sy);
+        }
+      });
+      if (started) ctx.stroke();
+    });
+    // Vertical cliff fault cracks
+    ctx.fillStyle = 'rgba(14, 8, 23, 0.45)';
+    for (let cx = pl.x + 32; cx < pl.x + pl.w - 16; cx += 52) {
+      const ty = getPlatformSurfaceY(pl, cx, time);
+      const by = getPlatformBottomY(pl, cx, time);
+      const ch = Math.round(by - ty - 18);
+      if (ch > 4) ctx.fillRect(Math.round(cx), Math.round(ty + 14), 3, ch);
+    }
+  } else {
+    // Hidden Leaf dark indigo timber rafters & teal/gold accent beam (zero ctx.clip!)
+    ctx.fillStyle = '#0e0817';
+    for (let tx = pl.x + 20; tx < pl.x + pl.w - 8; tx += 36) {
+      const ty = getPlatformSurfaceY(pl, tx, time);
+      const by = getPlatformBottomY(pl, tx, time);
+      const th = Math.round(by - ty - 14);
+      if (th > 2) ctx.fillRect(Math.round(tx), Math.round(ty + 14), 4, th);
+    }
+    if (pl.h >= 60) {
+      for (let tx = pl.x + 40; tx < pl.x + pl.w - 40; tx += 72) {
+        const ty = getPlatformSurfaceY(pl, tx, time);
+        const by = getPlatformBottomY(pl, tx, time);
+        if (by - ty > 48) {
+          ctx.fillStyle = 'rgba(77, 230, 197, 0.25)';
+          ctx.fillRect(Math.round(tx), Math.round(ty + 28), 18, 16);
+        }
+      }
+    }
+    ctx.strokeStyle = '#6e1d2c';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    botPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y - 3) : ctx.lineTo(pt.x, pt.y - 3)));
+    ctx.stroke();
+  }
+
+  // Top walkable deck cap following exact slope curve
+  ctx.strokeStyle = theme.platformTop;
+  ctx.lineWidth = Math.min(18, Math.max(10, pl.h * 0.42));
+  ctx.beginPath();
+  topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 4) : ctx.lineTo(pt.x, pt.y + 4)));
+  ctx.stroke();
+
+  // Crisp high-chroma walkable edge highlight
+  ctx.strokeStyle =
+    theme.id === 'hyperbolic_wasteland'
+      ? '#f4c842'
+      : theme.id === 'hidden_leaf'
+        ? '#ff8c6b'
+        : '#eef2f6';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 1) : ctx.lineTo(pt.x, pt.y + 1)));
+  ctx.stroke();
+
+  // Signature 1px/3px trim rail directly below deck cap
+  ctx.strokeStyle = theme.platformTrim;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  topPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y + 13) : ctx.lineTo(pt.x, pt.y + 13)));
+  ctx.stroke();
+
+  // Exposed coral/gold rebar under floating debris (Stark Tower)
+  if (theme.id === 'stark_tower' && pl.jaggedBottom) {
+    ctx.fillStyle = COSMIC_PALETTE.coral;
+    for (let i = 1; i < botPts.length; i += 2) {
+      const bp = botPts[i];
+      ctx.fillRect(Math.round(bp.x - 1), Math.round(bp.y - 2), 3, 12 + (i % 3) * 5);
+    }
+  }
+
+  // Upturned Japanese eaves & gold ridge finials (Hidden Leaf)
+  if (pl.kind === 'roof') {
+    const lpt = topPts[0];
+    const rpt = topPts[topPts.length - 1];
+    for (const [pt, dir] of [
+      [lpt, -1],
+      [rpt, 1],
+    ] as const) {
+      ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - 2);
+      ctx.lineTo(pt.x + dir * 20, pt.y - 10);
+      ctx.lineTo(pt.x + dir * 16, pt.y + 9);
+      ctx.lineTo(pt.x, pt.y + 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#a3263a';
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(pt.x + dir * 15, pt.y - 6);
+      ctx.lineTo(pt.x + dir * 12, pt.y + 6);
+      ctx.lineTo(pt.x, pt.y + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = COSMIC_PALETTE.gold;
+      ctx.fillRect(Math.round(pt.x + dir * 12), Math.round(pt.y - 5), 3, 3);
+    }
+    if (pl.peakHeight && pl.peakHeight > 12) {
+      const peakX = pl.x + pl.w * 0.5;
+      const peakY = getPlatformSurfaceY(pl, peakX, time);
+      ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+      ctx.fillRect(Math.round(peakX - 9), Math.round(peakY - 12), 18, 12);
+      ctx.fillStyle = COSMIC_PALETTE.gold;
+      ctx.fillRect(Math.round(peakX - 6), Math.round(peakY - 9), 12, 8);
+      ctx.fillStyle = COSMIC_PALETTE.offWhite;
+      ctx.fillRect(Math.round(peakX - 2), Math.round(peakY - 14), 4, 6);
     }
   }
 
   ctx.restore();
 }
 
-function drawPixelCircle(
+export function drawPropPixelArt(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  step: number
+  pr: DestructibleProp,
+  t: number
 ): void {
-  const rr = r * r;
-  for (let dy = -r; dy <= r; dy += step) {
-    const span = Math.round(Math.sqrt(Math.max(0, rr - dy * dy)) / step) * step;
-    if (span > 0) {
-      ctx.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2, step);
-    }
+  const cx = pr.x + pr.w / 2;
+  const dmgPct = pr.hp / pr.maxHp;
+
+  ctx.save();
+  if (pr.hitFlash > 0) {
+    ctx.fillStyle = COSMIC_PALETTE.offWhite;
+    ctx.fillRect(pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4);
+    ctx.restore();
+    return;
   }
+
+  // Grounding skirt
+  ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+  ctx.fillRect(pr.x + 2, pr.y + pr.h - 2, pr.w - 4, 7);
+
+  if (pr.kind === 'boulder') {
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.beginPath();
+    ctx.moveTo(pr.x + 2, pr.y + pr.h);
+    ctx.lineTo(pr.x - 2, pr.y + pr.h * 0.48);
+    ctx.lineTo(pr.x + pr.w * 0.24, pr.y);
+    ctx.lineTo(pr.x + pr.w * 0.78, pr.y + 4);
+    ctx.lineTo(pr.x + pr.w + 2, pr.y + pr.h * 0.52);
+    ctx.lineTo(pr.x + pr.w - 4, pr.y + pr.h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#5c4154';
+    ctx.beginPath();
+    ctx.moveTo(pr.x + 5, pr.y + pr.h - 3);
+    ctx.lineTo(pr.x + 2, pr.y + pr.h * 0.48);
+    ctx.lineTo(pr.x + pr.w * 0.26, pr.y + 4);
+    ctx.lineTo(pr.x + pr.w * 0.75, pr.y + 7);
+    ctx.lineTo(pr.x + pr.w - 2, pr.y + pr.h * 0.52);
+    ctx.lineTo(pr.x + pr.w - 7, pr.y + pr.h - 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp sunlit coral/sand facet
+    ctx.fillStyle = '#b0806e';
+    ctx.beginPath();
+    ctx.moveTo(pr.x + 5, pr.y + pr.h * 0.46);
+    ctx.lineTo(pr.x + pr.w * 0.26, pr.y + 4);
+    ctx.lineTo(pr.x + pr.w * 0.62, pr.y + 8);
+    ctx.lineTo(pr.x + pr.w * 0.4, pr.y + pr.h * 0.48);
+    ctx.closePath();
+    ctx.fill();
+    // Deep violet shadow face
+    ctx.fillStyle = '#33203d';
+    ctx.beginPath();
+    ctx.moveTo(pr.x + pr.w * 0.58, pr.y + pr.h * 0.45);
+    ctx.lineTo(pr.x + pr.w - 2, pr.y + pr.h * 0.52);
+    ctx.lineTo(pr.x + pr.w - 7, pr.y + pr.h - 3);
+    ctx.lineTo(pr.x + pr.w * 0.48, pr.y + pr.h - 3);
+    ctx.closePath();
+    ctx.fill();
+  } else if (pr.kind === 'reactor_core') {
+    // Crisp 8-point pixel telemetry halo instead of blurry circle glow
+    drawPixelTickHalo(ctx, cx, pr.y + pr.h * 0.5, pr.w * 0.78, 'rgba(45, 226, 230, 0.5)', t * 0.8, 3);
+
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.fillRect(pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4);
+    ctx.fillStyle = '#1b2640';
+    ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+    ctx.fillStyle = '#355475';
+    ctx.fillRect(pr.x + 2, pr.y + 2, pr.w - 4, 8);
+    ctx.fillRect(pr.x + 2, pr.y + pr.h - 10, pr.w - 4, 8);
+
+    const pulse = 0.78 + Math.sin(t * 8) * 0.22;
+    ctx.fillStyle = '#1b334f';
+    ctx.fillRect(pr.x + 8, pr.y + 12, pr.w - 16, pr.h - 24);
+    ctx.fillStyle = COSMIC_PALETTE.cyan;
+    ctx.globalAlpha = pulse;
+    ctx.fillRect(pr.x + 12, pr.y + 12, pr.w - 24, pr.h - 24);
+    ctx.fillStyle = COSMIC_PALETTE.offWhite;
+    ctx.fillRect(pr.x + 16, pr.y + 14, 6, pr.h - 28);
+    ctx.globalAlpha = 1;
+    // Gold coil bands
+    ctx.fillStyle = COSMIC_PALETTE.gold;
+    ctx.fillRect(pr.x + 4, pr.y + 22, pr.w - 8, 4);
+    ctx.fillRect(pr.x + 4, pr.y + pr.h - 26, pr.w - 8, 4);
+  } else if (pr.kind === 'crate') {
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.fillRect(pr.x - 3, pr.y - 3, pr.w + 6, pr.h + 6);
+    ctx.fillStyle = '#6b3a4a';
+    ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+    ctx.fillStyle = '#b06d54';
+    ctx.fillRect(pr.x + 5, pr.y + 5, pr.w - 10, pr.h - 10);
+    ctx.strokeStyle = '#3d1e32';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(pr.x + 4, pr.y + 4);
+    ctx.lineTo(pr.x + pr.w - 4, pr.y + pr.h - 4);
+    ctx.moveTo(pr.x + pr.w - 4, pr.y + 4);
+    ctx.lineTo(pr.x + 4, pr.y + pr.h - 4);
+    ctx.stroke();
+    // Crisp cyan/slate corner rivets
+    ctx.fillStyle = '#274a6e';
+    for (const [bx, by] of [
+      [pr.x, pr.y],
+      [pr.x + pr.w - 8, pr.y],
+      [pr.x, pr.y + pr.h - 8],
+      [pr.x + pr.w - 8, pr.y + pr.h - 8],
+    ]) {
+      ctx.fillRect(bx, by, 8, 8);
+      ctx.fillStyle = COSMIC_PALETTE.cyan;
+      ctx.fillRect(bx + 2, by + 2, 2, 2);
+      ctx.fillStyle = '#274a6e';
+    }
+  } else if (pr.kind === 'lantern_post') {
+    drawPixelTickHalo(ctx, cx, pr.y + 20, 26, 'rgba(244, 200, 66, 0.48)', t * 0.4, 3);
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.fillRect(cx - 6, pr.y + 18, 12, pr.h - 18);
+    ctx.fillStyle = '#4a2335';
+    ctx.fillRect(cx - 4, pr.y + 20, 8, pr.h - 20);
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.fillRect(pr.x, pr.y + 8, pr.w, 22);
+    ctx.fillStyle = COSMIC_PALETTE.coral;
+    ctx.fillRect(pr.x + 3, pr.y + 11, pr.w - 6, 16);
+    ctx.fillStyle = COSMIC_PALETTE.gold;
+    ctx.fillRect(pr.x + 7, pr.y + 14, pr.w - 14, 10);
+    // Pitched crimson roof cap
+    ctx.fillStyle = COSMIC_PALETTE.voidDeep;
+    ctx.beginPath();
+    ctx.moveTo(pr.x - 8, pr.y + 10);
+    ctx.lineTo(cx, pr.y - 4);
+    ctx.lineTo(pr.x + pr.w + 8, pr.y + 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#a3263a';
+    ctx.beginPath();
+    ctx.moveTo(pr.x - 4, pr.y + 9);
+    ctx.lineTo(cx, pr.y);
+    ctx.lineTo(pr.x + pr.w + 4, pr.y + 9);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (dmgPct < 0.65) {
+    ctx.strokeStyle = COSMIC_PALETTE.voidDeep;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, pr.y + 6);
+    ctx.lineTo(cx + 2, pr.y + pr.h * 0.45);
+    ctx.lineTo(cx - 4, pr.y + pr.h - 10);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
-function lerpColor(hexA: string, hexB: string, t: number): string {
-  const a = parseInt(hexA.slice(1), 16);
-  const b = parseInt(hexB.slice(1), 16);
-  const ar = (a >> 16) & 255;
-  const ag = (a >> 8) & 255;
-  const ab = a & 255;
-  const br = (b >> 16) & 255;
-  const bg = (b >> 8) & 255;
-  const bb = b & 255;
-  const rr = Math.round(ar + (br - ar) * t);
-  const rg = Math.round(ag + (bg - ag) * t);
-  const rb = Math.round(ab + (bb - ab) * t);
-  return `rgb(${rr},${rg},${rb})`;
+/**
+ * Renders a genuine 1:1 miniature snapshot of how the actual playable arena looks —
+ * exact Bayer 4x4 dithered backdrop + scaled real `createArena(themeId)` geometry,
+ * bridges, wind currents, teleport rifts, swaying lanterns, jump pads, and props.
+ */
+export function drawArenaScenePreview(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  themeId: MapThemeId,
+  time: number,
+  opts: { mini?: boolean } = {}
+): void {
+  const mini = Boolean(opts.mini);
+  const theme = getMapTheme(themeId);
+  const arena = getCachedPreviewArena(themeId);
+
+  drawParallaxBackdrop(ctx, w, h, theme, time, ARENA_WIDTH / 2, ARENA_HEIGHT / 2, { mini });
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // Frame the full playable arena cleanly inside the preview card above the bottom label strip
+  const padX = mini ? 4 : 10;
+  const padTop = mini ? 6 : 22;
+  const padBottom = mini ? 18 : Math.min(148, Math.round(h * 0.25));
+  const availW = Math.max(20, w - padX * 2);
+  const availH = Math.max(20, h - padTop - padBottom);
+  const scale = Math.min(availW / arena.width, availH / arena.height);
+  const drawW = arena.width * scale;
+  const drawH = arena.height * scale;
+  const offX = (w - drawW) / 2;
+  const offY = padTop + (availH - drawH) * 0.92;
+
+  ctx.translate(offX, offY);
+  ctx.scale(scale, scale);
+
+  for (const wc of arena.windCurrents) {
+    drawWindCurrentPixelArt(ctx, wc, time);
+  }
+  for (const rift of arena.energyRifts) {
+    drawEnergyRiftPixelArt(ctx, rift, time);
+  }
+  for (const pl of arena.platforms) {
+    drawPlatformPixelArt(ctx, pl, theme, time);
+  }
+  for (const lan of arena.lanterns) {
+    drawLanternPixelArt(ctx, lan, time);
+  }
+  for (const jp of arena.jumpPads) {
+    drawJumpPadPixelArt(ctx, jp, time);
+  }
+  for (const pr of arena.props) {
+    drawPropPixelArt(ctx, pr, time);
+  }
+
+  ctx.restore();
 }

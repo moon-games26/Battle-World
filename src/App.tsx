@@ -345,9 +345,8 @@ export default function App() {
     }
   }, []);
 
-  // Hydrate existing Supabase Auth session on initial mount & watch auth changes
+  // Hydrate existing Supabase or Local Mode session on initial mount & watch auth changes
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
     let cancelled = false;
 
     const applyUser = async (user: ReturnType<typeof getCurrentUser>) => {
